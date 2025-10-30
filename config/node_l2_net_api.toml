@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[default]
+address = "127.0.0.1"
+port = 9000
+log_level = "info"
+
+[debug]
+log_level = "debug"
+
+[release]
+log_level = "warn"

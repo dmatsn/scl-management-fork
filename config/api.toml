@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[default]
+address = "127.0.0.1"
+port = 8008
+log_level = "INFO"
+db_url = "http://127.0.0.1:2379"
+
+[default.tls]
+certs = "config/certs/scl-api.crt"
+key = "config/certs/scl-api.key"
+
+[default.tls.mutual]
+ca_certs = "config/certs/ca.crt"
+mandatory = false
+
+[debug]
+log_level = "DEBUG"
+
+[release]
+address = "0.0.0.0"
+log_level = "WARN"

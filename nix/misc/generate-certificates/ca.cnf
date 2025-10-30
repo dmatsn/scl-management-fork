@@ -1,0 +1,44 @@
+# Certification Authority configuration
+
+[req]
+prompt = no
+distinguished_name = dn
+extensions = v3_ext
+
+[dn]
+CN = SeVEn-CA
+emailAddress = contact@seven.example
+O = SeVEn
+L = Dresden
+C = DE
+
+[v3_ext]
+basicConstraints = CA:TRUE
+
+[ca]
+default_ca = ca_default
+
+
+# Notes on the revocation of certificates:
+#
+# > Webpki does not support:
+# >  - CRL versions other than version 2.
+# >  - CRLs missing the next update field.
+# >  - CRLs missing certificate revocation list extensions.
+# >  - Delta CRLs.
+# >  - CRLs larger than (2^32)-1 bytes in size.
+#
+# https://docs.rs/rustls-webpki/0.101.6/webpki/struct.BorrowedCertRevocationList.html#method.from_der
+
+[ca_default]
+home             = .
+database         = $home/db/index
+certificate      = $home/certs/ca.crt
+private_key      = $home/certs/ca.key
+default_md       = sha256
+default_crl_days = 36500
+crl_extensions   = extensions_section
+
+[extensions_section]
+authorityKeyIdentifier = keyid,issuer
+crlDistributionPoints  = URI:http://seven.cloud.example/ca.crl

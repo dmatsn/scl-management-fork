@@ -1,0 +1,21 @@
+{
+    "name": "node-02",
+    "creationTimestamp": "2021-07-28T11:44:11",
+    "resourceVersion": 3934,
+    "resources": {
+        "vcpu": 32,
+        "ramMiB": 16000000
+    },
+    "nodeApi": {
+        "version": 1,
+        "url": "https://10.0.2.1/"
+    },
+    "nicApi": {
+        "version": 1,
+        "url": "https://10.0.2.2/"
+    },
+    "status": {
+        "lastHeartbeat": "11",
+        "healthy": true
+    }
+}

@@ -1,0 +1,16 @@
+{
+    "name": "vm-01",
+    "separationContext": "sc-01",
+    "resourceVersion": 1234,
+    "creationTimestamp": "2021-07-28T11:47:18",
+    "spec": {
+        "bootVolume": {
+            "volume": "vol-01"
+        },
+        "resources": {
+            "vcpu": 2,
+            "ramMiB": 1024
+        },
+        "networkDeviceName": "tapvm01"
+    }
+}

@@ -1,0 +1,4 @@
+@startuml
+!includesub ./ima_scl_etcd_controller_interaction.txt!ACTORS_BASIC
+!includesub ./ima_scl_etcd_controller_interaction.txt!NODE_CREATE
+@enduml

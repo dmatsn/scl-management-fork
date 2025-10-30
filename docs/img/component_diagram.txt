@@ -1,0 +1,107 @@
+```{ .plantuml
+		caption="SCL Management Komponentendiagramm"
+		#fig:mvp-components
+   }
+@startuml
+
+skinparam dpi 300
+skinparam shadowing false
+skinparam linetype ortho
+skinparam component {
+	borderColor black
+}
+skinparam interface {
+	borderColor black
+}
+
+together {
+	component "K8s Cluster" as K8S
+	component "Cluster Management System" as USER
+	"Admin" as ADMIN
+	
+	note bottom of ADMIN
+		(De)registers SCL Nodes
+	end note
+}
+
+package "Identity and Access Management" {
+	component "IAM Server" as IDM
+	interface "OpenID Connect" as IDMAPI
+}
+
+package "SCL Management System" {    
+	rectangle "SCL Management" as SCLM {
+		interface "API" as SCLAPI    
+		component "SCL API Server" as SCL
+
+		together {
+			database "Etcd" as ETCD
+			interface "API" as ETCDAPI
+		}
+ 
+		together {
+			component "Network Controller" as NC
+			component "Volume Controller" as VC
+			component "Scheduler" as SCHED
+			component "VM Controller" as VMC
+		}
+	}
+	
+	note bottom of SCLAPI
+		Valid auth token (later signed TLS certs)
+		with sufficient access rights must
+		be provided for all operations.
+	end note
+
+	rectangle "Infrastructure Management" as IMC {
+		component "Infrastructure Management API Server" as IM
+		interface "API" as IMA
+	}
+	
+	note bottom of IMA
+		Valid OpenID Connect access token
+		with sufficient access rights must
+		be provided for all operations.
+	end note
+}
+
+together {
+	interface "Storage API" as StorageAPI
+	interface "SmartNIC API" as NICAPI
+	interface "Node API" as NodeAPI
+}
+
+USER -up-> K8S: deploy
+USER -[hidden]down- ADMIN
+
+USER .up.> IDMAPI
+USER .right.> IMA
+ADMIN .right.> SCLAPI
+
+IDMAPI -right- IDM
+IDMAPI -[hidden]- IMA
+IM .up.> IDMAPI
+
+IMA -right- IM
+IMC -[hidden]right- SCLM
+IM .right.> SCLAPI
+
+SCLAPI -right- SCL
+SCL .right.> ETCDAPI
+ETCDAPI -right- ETCD
+
+NC -[hidden]right-VMC
+VMC -[hidden]right-VC
+VC -[hidden]right-SCHED
+
+NC .down.> SCLAPI
+VC .down.> SCLAPI
+SCHED .down.> SCLAPI
+VMC .down.> SCLAPI
+
+NC .up.> NICAPI
+VMC .up.> NodeAPI
+VC ..> StorageAPI
+
+@enduml
+```

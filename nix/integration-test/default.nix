@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-only
+{ lib, nixosModules, openapi-proxy, overlays, pkgs }:
+
+let
+  nixosLib = import (pkgs.path + "/nixos/lib") { };
+
+  runTest = module: nixosLib.runTest {
+    imports = [ module ];
+    hostPkgs = pkgs;
+    globalTimeout = 5 * 60; # = 5 minutes
+    extraBaseModules = {
+      imports = builtins.attrValues nixosModules ++ builtins.attrValues openapi-proxy.nixosModules;
+      nixpkgs = {
+        inherit pkgs;
+        overlays = [
+          overlays.default
+          openapi-proxy.overlays.default
+        ];
+      };
+    };
+  };
+in
+
+{
+  compute-api = runTest ./compute-api.nix;
+
+  im-api-filter = runTest ./im-api-filter.nix;
+
+  l2-net-api = runTest ./l2-net-api.nix;
+
+  multinode =
+    let
+      multinode = pkgs.callPackage ./multinode { };
+    in
+    {
+      sclctlVmLifecycle = runTest multinode.sclctlVmLifecycle;
+      terraformVmLifecycle = runTest multinode.terraformVmLifecycle;
+    };
+
+  scl-api-crl = runTest ./scl-api-crl.nix;
+}

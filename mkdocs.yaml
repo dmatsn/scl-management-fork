@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-2.0-only
+site_name: SCL Management
+site_url: https://docs.scl.example/scl-management
+repo_url: https://gitlab.com/alasca.cloud/scl/scl-management
+repo_name: scl/scl-management
+edit_uri: edit/main/docs
+site_author: secunet AG
+copyright: secunet AG
+
+markdown_extensions:
+  - footnotes
+  - meta
+  - admonition
+  - pymdownx.highlight:
+      use_pygments: true
+  - pymdownx.superfences
+  - pymdownx.details
+  - toc:
+      title: On this page
+      permalink: "#"
+
+theme:
+  name: material
+  icon:
+    repo: fontawesome/brands/gitlab
+
+plugins:
+  - search
+  - tags:
+      tags_file: index.md
+  - swagger-ui-tag:
+      validatorUrl: "none"
+
+nav:
+  - About: index.md
+  - Concepts: concepts.md
+  - Architecture:
+    - SCL Management: architecture/scl_management.md
+    - Node API: architecture/node_api.md
+    - Security Concept: architecture/security_concept.md
+    - Cryptographic Material: architecture/crypto_material.md
+  - For Developers:
+    - Before you start: for_developers/before_you_start.md
+    - Code Organization: for_developers/code_organization.md
+    - How-to Build, Test, Debug: for_developers/build_test_debug.md
+    - Contribution Workflow: for_developers/contribution_workflow.md
+    - Code Documentation Guideline: for_developers/code_documentation_guideline.md
+    - Code Formatting Guideline: for_developers/code_formatting_guideline.md
+  - For Operators:
+    - Overview: for_operators/overview.md
+    - How-to configure Keycloak for the SCL: for_operators/how_to_configure_keycloak.md
+    - Troubleshooting: for_operators/troubleshooting.md
+  - For End-Users:
+    - Overview: for_end_users/overview.md
+  - References:
+    - Rust API: references/rust_api/scl_lib/index.html
+    - Modules:
+      - api: references/modules/api.md
+      #- compute-api: references/modules/compute-api.md
+      - local-l2-net-ctrl: references/modules/local-l2-net-ctrl.md
+      - local-l3-net-ctrl: references/modules/local-l3-net-ctrl.md
+      - local-vol-ctrl: references/modules/local-vol-ctrl.md
+      - node-l2-net-api: references/modules/node-l2-net-api.md
+      - scheduler-ctrl: references/modules/scheduler-ctrl.md
+      - vm-ctrl: references/modules/vm-ctrl.md
+      - vm-image-registry: references/modules/registry.md
+    - Internal SCL HTTP API: references/internal-openapi.md
+    - External Infrastructure Management HTTP API: references/external-openapi.md
+    - Compute HTTP API: references/compute-openapi.md
+    - Node L2 Network HTTP API: references/node-l2-net-openapi.md
+    - SCL Terrafrom Provider:
+      - provider: references/SCL_Terraform_Provider/index.md
+      - volume: references/SCL_Terraform_Provider/volume.md
+      - router: references/SCL_Terraform_Provider/router.md
+      - virtual_machine: references/SCL_Terraform_Provider/virtual_machine.md
+    - sclctl: references/sclctl.md

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[package]
+name = "node-l2-net-api"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "node_l2_net_api_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "node-l2-net-api"
+path = "src/main.rs"
+
+[[bin]]
+name = "node-l2-net-api-oas-exporter"
+path = "src/openapi_exporter.rs"
+required-features = ["openapi"]
+
+[features]
+default = []
+openapi = [ "aide", "clap", "node-lib/openapi", "schemars", "scl-lib/openapi"]
+
+[dependencies]
+aide = { workspace = true, optional = true }
+axum = { workspace = true }
+axum-server = "0.5.1"
+clap = { workspace = true, optional = true }
+figment = { version = "0.10.9", default-features = false, features = ["env", "toml"]}
+log = { workspace = true }
+node-lib = { version = "0.1", path = "../node_lib", features = ["node-manager-utils"] }
+schemars = { workspace = true, optional = true }
+scl-lib = { version = "0.1", path = "../lib" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tower-http = { version = "0.4.0", features = ["trace"] }
+tracing-subscriber = { version = "0.3.17", features = ["env-filter"] }

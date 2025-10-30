@@ -1,0 +1,27 @@
+{
+    "name": "vm-02",
+    "separationContext": "sc-02",
+    "resourceVersion": 4213,
+    "creationTimestamp": "2021-07-28T11:47:18",
+    "spec": {
+        "bootVolume": {
+            "volume": "vol-03"
+        },
+        "resources": {
+            "vcpu": 4,
+            "ramMiB": 2048
+        },
+        "networkDeviceName": "tapvm02",
+        "cloudInitConfig": {"user-data": {"system_info": {"default_user": {"name": "seven", "home": "/home/seven"}}, "password": "seven", "chpasswd": {"expire": false}, "ssh_pwauth": true}, "network": {"version": 2, "ethernets": {"id0": {"match": {"name": "ens*"}, "addresses": ["192.168.10.42/24"], "gateway4": "192.168.10.1"}}}},
+        "targetState": "running"
+    },
+    "status": {
+        "running": {
+            "assignedNode": "node-02",
+            "reservedResources": {
+                "vcpu": 4,
+                "ramMiB": 2048
+            }
+        }
+    }
+}

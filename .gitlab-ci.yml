@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: GPL-2.0-only
+stages:
+  - check
+  - build
+  - test
+  - extra
+  - deploy
+
+.default:nix:
+  tags:
+  - nix
+  before_script:
+  - git config --global --add url."${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/".insteadOf "git@${CI_SERVER_HOST}:"
+  - git config --global --add url."${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/".insteadOf "ssh://git@${CI_SERVER_HOST}/"
+  # Don't inherit any artifacts from jobs of the previous stages by default.
+  dependencies: [ ]
+
+build:tf-provider:
+  stage: build
+  extends: .default:nix
+  script:
+    - nix-build -A packages.tf-provider
+
+build:scl-management:
+  stage: build
+  extends: .default:nix
+  script:
+    - nix-build -A packages.scl-management
+
+build:shell:
+  stage: build
+  extends: .default:nix
+  script:
+    - nix-shell
+
+build:vms:
+  stage: build
+  extends: .default:nix
+  script:
+    - nix-build -A systems.singlenode.live.vm --dry-run
+
+build:images:
+  stage: build
+  extends: .default:nix
+  script:
+    - nix-build -A systems.singlenode.debug.base.images --dry-run
+    - nix-build -A systems.singlenode.debug.installer.images --dry-run
+    - nix-build -A systems.singlenode.live.images --dry-run
+
+test:unit:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.scl-management.test
+
+test:nix:multinode:sclctlVmLifecycle:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.multinode.sclctlVmLifecycle
+
+test:nix:multinode:terraformVmLifecycle:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.multinode.terraformVmLifecycle
+
+test:nix:l2-net-api:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.l2-net-api
+
+test:nix:computeApi:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.compute-api
+
+test:nix:sclApiCrl:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.scl-api-crl
+
+test:nix:imApiFilter:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.im-api-filter
+
+check:fmt:
+  stage: check
+  extends: .default:nix
+  script:
+    - nix-build -A checks.scl-management.fmt
+    - nix-shell --run "nixpkgs-fmt --check ."
+    - nix-shell --run "test -z $(gofmt -l .)"
+
+check:clippy:
+  stage: check
+  extends: .default:nix
+  script:
+    - nix-build -A checks.scl-management.clippy
+
+check:shellcheck:
+  stage: check
+  extends: .default:nix
+  script:
+  - nix-build -A checks.shellcheck
+
+openapi:
+  stage: extra
+  extends: .default:nix
+  script:
+    - nix-build -A docs.openapi.scl-api -o openapi.json
+  artifacts:
+    paths:
+      - openapi.json
+
+coverage:
+  stage: extra
+  extends: .default:nix
+  script:
+    - nix-build -A checks.scl-management.coverage
+    - cat result/coverage_percent.txt
+  artifacts:
+    paths:
+      - 'result/tarpaulin-report.html'
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: result/cobertura.xml
+  coverage: '/Coverage (\d+\.\d+%)/'
+
+rust-docs:
+  stage: extra
+  extends: .default:nix
+  script:
+    - nix-build -A docs.scl-rustdoc
+
+documentation-checks:
+  stage: extra
+  extends: .default:nix
+  script:
+    - nix-build -A checks.docs.documentation-image-format
+    - nix-build -A checks.docs.drawio-source
+
+nix-docs:
+  stage: extra
+  extends: .default:nix
+  script:
+    - nix-build -A docs.rendered
+
+pages:
+  stage: deploy
+  extends: .default:nix
+  only: [ master ]
+  script:
+    - nix-build -A docs.rendered
+    - mkdir -p public/
+    - cp -r result/. public/
+  artifacts:
+    paths: [ public ]

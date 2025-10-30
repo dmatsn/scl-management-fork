@@ -1,0 +1,17 @@
+{
+  "x-request-rules": [
+    {
+      "op": "match",
+      "values": [
+        {
+          "from": "claim",
+          "name": "scid"
+        },
+        {
+          "from": "parameter",
+          "name": "sc_name"
+        }
+      ]
+    }
+  ]
+}

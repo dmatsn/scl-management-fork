@@ -1,0 +1,157 @@
+@startuml
+
+!startsub ACTORS_BASIC
+skinparam maxMessageSize 120
+participant "OpenID Connect (e.g., KeyCloak)" as oic
+participant "Infrastructure Management API" as iam
+participant "SCL API" as scl
+participant "Etcd (cluster)" as etcd
+participant "Network Controller" as nc #lightblue
+participant "Node API" as na order 6
+!endsub
+
+!startsub NODE_CREATE
+group "register Node 'node-1'"
+	[-> scl ++ 		: register Node 'node-1' with auth parameters
+	scl -> scl	 	: check parameters and  reachability
+	scl -> etcd ++	: register Node 'node-1'
+	return OK
+	return OK
+end
+!endsub
+
+!startsub TOKEN
+group aquire access token
+	[-> oic ++ 		: request access token
+	return token
+end
+!endsub
+
+!startsub SC_CREATE
+group create SC
+	[-> iam ++		: create SC 'sc-1' + token
+	iam -> iam		: check token & operation
+	iam -> scl ++	: create SC 'sc-1'
+	scl -> etcd ++	: fetch or init VLAN tags
+	return VLAN tags
+	scl -> etcd ++	: create SC 'sc-1' with selected a tag, update tags
+	return OK
+	return OK
+	return OK
+end
+!endsub
+
+!startsub ROUTER_CREATE
+group create Router
+	?-> nc			: start
+	activate nc
+	nc -> scl ++	: watch Router events
+	scl -> etcd ++	: watch Router events
+	etcd -->scl		:
+	scl --> nc		: open response stream
+	[-> iam ++		: create Router 'r-1' within 'sc-1' with external IP and internal IP range + token
+	iam -> iam		: check token & operation
+	iam -> scl ++	: create Router 'r-1' within 'sc-1'
+	scl -> etcd ++	: create Router 'r-1' within 'sc-1'
+	return OK
+	return OK
+	return OK
+	etcd -> scl	++	: dispatch Router created event
+	scl -> nc --++	: dispatch Router created event
+	nc -> nc		: setup Router 'r-1'
+	nc -> scl ++	: update Router 'r-1'
+	scl -> scl		: ...
+	scl --> nc		: OK
+	deactivate nc
+	deactivate etcd
+	deactivate scl
+	deactivate scl
+	deactivate nc
+end
+!endsub
+
+!startsub VM_CREATE
+participant "Scheduler" as sched #lightblue
+participant "VM Controller" as vmc #lightblue
+group create VM
+	?-> nc ++	: start
+	?-> sched ++	: start
+	?-> vmc ++		: start
+	nc -> scl ++	: watch VM events
+	scl -> etcd ++	: watch VM events
+	etcd -->scl		:
+	scl --> nc	: open response stream
+	sched -> scl ++	: watch VM events
+	scl -> etcd ++	: watch VM events
+	etcd -->scl		:
+	scl --> sched	: open response stream
+	vmc -> scl ++	: watch VM events
+	scl -> etcd ++	: watch VM events
+	etcd -->scl		:
+	scl --> vmc		: open response stream
+	[-> iam ++ 		: create VM 'vm-1' with local storage volume within 'sc-1'
+	iam -> iam		: check token & operation
+	iam -> scl ++	: create VM 'vm-1' with local storage volume within 'sc-1'
+	scl -> etcd ++	: store VM 'vm-1'
+	return OK
+	return OK
+	return OK
+	etcd -> scl	++	: dispatch VM created event
+	scl -> sched ++	: dispatch VM created event
+	scl -> vmc --++	: dispatch VM created event
+	vmc -> vmc		: not a relevant event
+	deactivate vmc
+	sched -> sched	: schedule VM on 'node-1'
+	sched -> scl ++	: update VM 'vm-1' within 'sc-1' as scheduled on 'node-1'
+	scl -> etcd ++	: update VM ...
+	return OK
+	scl --> sched --: OK
+	deactivate sched
+	etcd -> scl ++  : dispatch VM updated event
+	scl -> sched ++	: dispatch VM updated event
+	scl -> vmc ++	: dispatch VM updated event
+	scl -> nc ++	: dispatch VM updated event
+	deactivate scl
+	vmc -> vmc	: not a relevant event
+	deactivate vmc
+	sched -> sched	: not a relevant event
+	deactivate sched
+	nc -> na ++		: create tap device for VM within VLAN of 'sc-1'
+	na --> nc       : OK
+	deactivate na
+	nc -> scl ++	: update VM 'vm-1' within 'sc-1' as prepared
+	scl -> etcd ++	: update VM ...
+	return OK
+	scl --> nc --: OK
+	deactivate nc
+	etcd -> scl ++  : dispatch VM updated event
+	scl -> sched ++	: dispatch VM updated event
+	scl -> vmc ++	: dispatch VM updated event
+	scl -> nc ++	: dispatch VM updated event
+	deactivate scl
+	vmc -> na		: create VM via Compute API endpoint
+	activate na
+	na --> vmc      : OK
+	deactivate na
+	vmc -> na ++	: start VM via Compute API endpoint
+	na --> vmc      : OK
+	deactivate na
+	sched -> sched	: not a relevant event
+	deactivate sched
+	nc -> nc	: not a relevant event
+	deactivate nc
+	vmc -> scl ++	: update VM 'vm-1' within 'sc-1' as running
+	scl -> etcd ++	: update VM ...
+	return OK
+	scl --> vmc		: OK
+	deactivate etcd
+	deactivate etcd
+	deactivate scl
+	deactivate scl
+	deactivate scl
+	deactivate vmc
+	deactivate vmc
+	deactivate sched
+end
+!endsub
+@enduml

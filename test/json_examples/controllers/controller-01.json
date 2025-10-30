@@ -1,0 +1,9 @@
+{
+  "name": "controller-01",
+  "resourceVersion": 8371,
+  "kind": "schedulerController",
+  "status": {
+    "lastInteraction": "never",
+    "alive": true
+  }
+}

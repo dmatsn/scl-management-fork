@@ -1,0 +1,17 @@
+/target
+**/result*
+/test/log
+**.profraw
+**/nixos.qcow2
+nix/result
+
+# generated private keys and certificates for TLS
+/config/certs
+
+/.idea
+/.direnv
+
+# Temporary files (e.g. DrawIO)
+*.bkp
+*.bak
+~*

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#cloud-config
+system_info:
+  default_user:
+    name: seven
+password: seven
+chpasswd: { expire: False }
+ssh_pwauth: True

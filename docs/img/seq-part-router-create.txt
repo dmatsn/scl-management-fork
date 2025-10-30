@@ -1,0 +1,5 @@
+@startuml
+!includesub ./ima_scl_etcd_controller_interaction.txt!ACTORS_BASIC
+!includesub ./ima_scl_etcd_controller_interaction.txt!TOKEN
+!includesub ./ima_scl_etcd_controller_interaction.txt!ROUTER_CREATE
+@enduml

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[package]
+name = "scl-api"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+default = []
+openapi = ["schemars", "scl-lib/openapi", "aide", "mockall"]
+disable-tls = []
+
+[lib]
+name = "scl_api_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scl-api"
+path = "src/main.rs"
+
+[[bin]]
+name = "scl-api-oas-exporter"
+path = "src/bin/openapi-generator.rs"
+required-features = ["openapi"]
+
+[dependencies]
+scl-lib = { version = "0.1.0", path = "../lib" }
+node-lib = { version = "0.1.0", path = "../node_lib" }
+axum = { workspace = true }
+axum-server = { version = "0.5.1", features = ["tls-rustls"] }
+rustls = { version = "0.21.7", features = ["dangerous_configuration"] }
+rustls-pemfile = { version = "1.0.2" }
+etcd-client = { version = "0.12", features = ["tls", "pub-response-field"] }
+deadpool = { version = "0.10", default-features = false, features = [
+    "managed",
+    "rt_tokio_1",
+] }
+async-trait = "0.1.68"
+futures = "0.3.28"
+figment = { version = "0.10.9", features = ["env", "toml", "json"] }
+tracing = "0.1.37"
+tracing-subscriber = { version = "0.3.17", features = ["env-filter"] }
+tower-http = { version = "0.4.0", features = ["trace"] }
+mockall = { version = "0.11.4", optional = true }
+aide = { workspace = true, optional = true }
+clap = { workspace = true }
+schemars = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tokio-stream = "0.1.14"
+
+[dev-dependencies]
+mockall = "0.11.4"
+reqwest = { version = "0.11", default-features = false, features = [
+    "json",
+    "rustls-tls-manual-roots",
+] }

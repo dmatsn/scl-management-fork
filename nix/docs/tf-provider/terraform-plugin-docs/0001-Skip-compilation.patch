@@ -1,0 +1,50 @@
+From 4f3b199feb4663156736395637e1a22a1a3e3c46 Mon Sep 17 00:00:00 2001
+From: Georg Alexander Murzik <georg.murzik@d3tn.com>
+Date: Wed, 19 Oct 2022 10:58:30 +0200
+Subject: [PATCH] Skip compilation
+
+---
+ internal/provider/generate.go | 18 +-----------------
+ 1 file changed, 1 insertion(+), 17 deletions(-)
+
+diff --git a/internal/provider/generate.go b/internal/provider/generate.go
+index ce5a4b1..2f6c7bd 100644
+--- a/internal/provider/generate.go
++++ b/internal/provider/generate.go
+@@ -5,7 +5,6 @@ import (
+ 	"fmt"
+ 	"io/ioutil"
+ 	"os"
+-	"os/exec"
+ 	"path/filepath"
+ 	"runtime"
+ 	"strings"
+@@ -498,24 +497,9 @@ func (g *generator) terraformProviderSchema(ctx context.Context, providerName st
+ 	}
+ 	defer os.RemoveAll(tmpDir)
+ 
+-	// tmpDir := "/tmp/tftmp"
+-	// os.RemoveAll(tmpDir)
+-	// os.MkdirAll(tmpDir, 0755)
+-	// fmt.Printf("[DEBUG] tmpdir %q\n", tmpDir)
+-
+-	g.infof("compiling provider %q", shortName)
+ 	providerPath := fmt.Sprintf("plugins/registry.terraform.io/hashicorp/%s/0.0.1/%s_%s", shortName, runtime.GOOS, runtime.GOARCH)
+ 	outFile := filepath.Join(tmpDir, providerPath, fmt.Sprintf("terraform-provider-%s", shortName))
+-	switch runtime.GOOS {
+-	case "windows":
+-		outFile = outFile + ".exe"
+-	}
+-	buildCmd := exec.Command("go", "build", "-o", outFile)
+-	// TODO: constrain env here to make it a little safer?
+-	_, err = runCmd(buildCmd)
+-	if err != nil {
+-		return nil, err
+-	}
++	g.infof("outFile is: %s", outFile)
+ 
+ 	err = writeFile(filepath.Join(tmpDir, "provider.tf"), fmt.Sprintf(`
+ provider %[1]q {
+-- 
+2.37.3
+

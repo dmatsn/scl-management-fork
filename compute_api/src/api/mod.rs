@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0-only
+pub mod config;
+pub mod v1;
+
+pub use server::ComputeApiServer;
+
+mod server {
+    #[cfg(feature = "openapi")]
+    use aide::{openapi::OpenApi, transform::TransformOpenApi};
+    use axum_server::Handle;
+    use node_lib::aide_helpers::router::RouterType;
+    use std::{net::SocketAddr, time::Duration};
+    use tracing::log::{error, info};
+
+    use super::config;
+
+    /// Represents a server instance and provides functions for creating and executing the
+    /// HTTP server.
+    pub struct ComputeApiServer {
+        /// Listening [SocketAddr].
+        address: SocketAddr,
+    }
+
+    impl ComputeApiServer {
+        /// Constructs and returns a [ComputeApiServer] object from a [config::Config].
+        pub fn from_config(config: &config::Config) -> Self {
+            Self {
+                address: SocketAddr::new(config.address, config.port),
+            }
+        }
+
+        /// Captures SIGTERM signals, closes all open connections and terminates the server.
+        async fn shutdown_handler(handle: Handle) {
+            if let Err(err) = tokio::signal::ctrl_c().await {
+                error!("Unable to listen for shutdown signal: {}", err);
+            }
+
+            info!("Sending graceful shutdown signal with a timeout of 5s.");
+            handle.graceful_shutdown(Some(Duration::from_secs(5)));
+        }
+
+        /// Attaches the provided routes to the HTTP server and executes it.
+        ///
+        /// This function only returns in the case of an error or when the server is terminated.
+        pub async fn start(self, router: RouterType<()>) -> Result<(), String> {
+            let shutdown_handle = Handle::new();
+            // Spawn a task to gracefully shutdown server.
+            tokio::spawn(Self::shutdown_handler(shutdown_handle.clone()));
+
+            info!("Start listening on '{}'.", self.address);
+            axum_server::bind(self.address)
+                .handle(shutdown_handle)
+                .serve(router.into_make_service())
+                .await
+                .map_err(|e| e.to_string())?;
+
+            info!("Server is shut down.");
+            Ok(())
+        }
+
+        #[cfg(feature = "openapi")]
+        /// Derives the OpenAPI specification of the [`ComputeApiServer`] in JSON.
+        pub fn derive_openapi() -> Result<String, String> {
+            aide::gen::extract_schemas(true);
+            let mut api = OpenApi::default();
+            let router = super::v1::router(&config::Config::default());
+            let _ = router.finish_api_with(&mut api, transform_openapi);
+
+            let json = serde_json::to_value(api).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&json).map_err(|e| e.to_string())
+        }
+    }
+
+    /// Modifies the title and the version of the generated OASs with values
+    /// obtained from `CARGO_PKG_NAME` and `CARGO_PKG_VERSION`.
+    #[cfg(feature = "openapi")]
+    fn transform_openapi(api: TransformOpenApi) -> TransformOpenApi {
+        let title = option_env!("CARGO_PKG_NAME").expect("CARGO_PKG_NAME must be defined!");
+        let api = api.title(title);
+        let version = option_env!("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION must be defined!");
+        api.version(version)
+    }
+}

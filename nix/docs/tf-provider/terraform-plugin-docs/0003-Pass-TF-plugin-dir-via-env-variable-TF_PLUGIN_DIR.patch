@@ -1,0 +1,27 @@
+From 03401b0a48caa264374db84fb22a380168cb7dfe Mon Sep 17 00:00:00 2001
+From: Georg Alexander Murzik <georg.murzik@d3tn.com>
+Date: Wed, 19 Oct 2022 11:26:04 +0200
+Subject: [PATCH] Pass TF plugin dir via env variable TF_PLUGIN_DIR
+
+---
+ internal/provider/generate.go | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/internal/provider/generate.go b/internal/provider/generate.go
+index 2e84b6a..888348b 100644
+--- a/internal/provider/generate.go
++++ b/internal/provider/generate.go
+@@ -539,7 +539,9 @@ provider %[1]q {
+ 	}
+ 
+ 	g.infof("running terraform init")
+-	err = tf.Init(ctx, tfexec.Get(false), tfexec.PluginDir("./plugins"))
++	pluginDir := os.Getenv("TF_PLUGIN_DIR")
++	g.infof("tf plugin dir is: %s", pluginDir)
++	err = tf.Init(ctx, tfexec.Get(false), tfexec.PluginDir(pluginDir))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-- 
+2.37.3
+

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[default]
+name = "scl-local-l3-net-ctrl"
+api_url = "https://127.0.0.1:8008/api/v1"
+log_level = "info"
+watch_event_timeout_ms = 10000
+#gateway_netns_name = "my-netns"
+gateway_name = "ens0"
+scl_bridge_name = "scl-br"
+scl_bridge_ip = "192.168.168.1"
+scl_bridge_netmask = "255.255.255.0"
+
+[debug]
+log_level = "debug"
+
+[release]
+log_level = "warn"

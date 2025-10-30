@@ -1,0 +1,33 @@
+From 512624f8327aea66221547933fe5d91944a5270e Mon Sep 17 00:00:00 2001
+From: Georg Alexander Murzik <georg.murzik@d3tn.com>
+Date: Wed, 19 Oct 2022 11:09:21 +0200
+Subject: [PATCH] Use static tmp working dir
+
+---
+ internal/provider/generate.go | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
+
+diff --git a/internal/provider/generate.go b/internal/provider/generate.go
+index 2f6c7bd..2e84b6a 100644
+--- a/internal/provider/generate.go
++++ b/internal/provider/generate.go
+@@ -491,14 +491,9 @@ func (g *generator) terraformProviderSchema(ctx context.Context, providerName st
+ 
+ 	shortName := providerShortName(providerName)
+ 
+-	tmpDir, err := ioutil.TempDir("", "tfws")
+-	if err != nil {
+-		return nil, err
+-	}
+-	defer os.RemoveAll(tmpDir)
+-
++    tmpDir := os.Getenv("TMPDIR")
+ 	providerPath := fmt.Sprintf("plugins/registry.terraform.io/hashicorp/%s/0.0.1/%s_%s", shortName, runtime.GOOS, runtime.GOARCH)
+-	outFile := filepath.Join(tmpDir, providerPath, fmt.Sprintf("terraform-provider-%s", shortName))
++	outFile := filepath.Join(tmpDir, "tftmp", providerPath, fmt.Sprintf("terraform-provider-%s", shortName))
+ 	g.infof("outFile is: %s", outFile)
+ 
+ 	err = writeFile(filepath.Join(tmpDir, "provider.tf"), fmt.Sprintf(`
+-- 
+2.37.3
+

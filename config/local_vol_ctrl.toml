@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[default]
+name = "scl-local-vol-ctrl"
+api_url = "https://127.0.0.1:8008/api/v1"
+log_level = "info"
+watch_event_timeout_ms = 10000
+#volume_root_directory = "/var/lib/scl"
+certificate_file = "config/certs/ca.crt"
+identity_file = "config/certs/scl-local-vol-ctrl.id"
+
+[debug]
+log_level = "debug"
+
+[release]
+log_level = "warn"

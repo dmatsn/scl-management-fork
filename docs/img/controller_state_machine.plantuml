@@ -1,0 +1,37 @@
+@startuml
+state "Idle" as idle
+
+state "Synchronization" as sync {
+  state "Obtain Desired State" as sync_ds : SCL API
+  state "Obtain Current State" as sync_cs : Low-Level Interfaces
+  state "Compate States" as sync_cmp : Desired State / Current State
+
+  [*] --> sync_ds
+  sync_ds --> sync_cs
+  sync_cs --> sync_cmp
+}
+
+state cmp <<choice>>
+
+state "Execute" as exec {
+  state "Derive Actions" as exec_derive
+  state "Process Actions" as exec_process
+
+  [*] --> exec_derive
+  exec_derive --> exec_process
+}
+
+state "Update" as update {
+  state "Update Current State" as update_cs : "SCL API"
+
+  [*] --> update_cs
+}
+
+[*] --> sync
+idle -down-> sync : Event Received \n Regular Sync
+sync -right-> cmp
+cmp --> idle : =
+cmp -right-> exec : /=
+exec -right-> update
+update -up-> idle
+@enduml

@@ -1,0 +1,21 @@
+{
+    "name": "router-01",
+    "separationContext": "sc-01",
+    "resourceVersion": 4338,
+    "status": {
+        "assigned": {
+            "vethNameInScNetns": "veth-123",
+            "vethNameInGatewayNetns": "veth-456"
+        }
+    },
+    "externalIp": "1.2.3.4",
+    "internalIp": "10.0.0.100",
+    "internalIpNetmask": "255.255.255.0",
+    "forwardedTcpPorts": [
+        {
+            "srcPort": 4444,
+            "dstIp": "123.123.123.2",
+            "dstPort": 3333
+        }
+    ]
+}

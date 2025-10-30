@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[package]
+name = "scl-lib"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+openapi = ["aide", "schemars"]
+single-node-utils = []
+test-utils = []
+
+[dependencies]
+aide = { workspace = true, optional = true }
+async-trait = { version = "0.1" }
+bytes = { version = "1.1" }
+log = { workspace = true }
+regex = { version = "1.5" }
+reqwest = { version = "0.11", default-features = false, features = [
+    "json",
+    "rustls-tls-manual-roots",
+] }
+rustls = { version = "0.21.7", features = ["dangerous_configuration"] }
+rustls-pemfile = { version = "1.0.3" }
+schemars = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, default-features = false, features = ["time"] }
+uuid = { version = "1.4", default-features = false, features = ["v5"] }
+rustls-webpki = { version = "0.101.6" }
+
+[dev-dependencies]
+httpmock = "0.6"

@@ -1,0 +1,34 @@
+# Compute API
+
+## Configuration
+
+### Run-time configuration options
+
+The API server offers a variety of run-time configuration options. All options can be configured via environment variables only. All configuration keys (see table below) must be uppercased and prefixed with `COMPUTE_API_` in order to be detected.
+
+#### API server configuration options
+
+| Key | Description | Default |
+|-----|-------------|---------|
+| `ADDRESS` | IP address of SCL API. | `0.0.0.0` |
+| `PORT` | Listening port of SCL API. | `4242` |
+| `LOG_LEVEL` | Minimum log event threshold. Must be `OFF`, `ERROR`, `WARN`, `INFO`, `DEBUG`, or `TRACE`. | `INFO` |
+
+#### Cloud Hypervisor configuration options
+
+All configuration keys (see table below) must be uppercased and prefixed with `COMPUTE_API_CLOUD_HYPERVISOR__`.
+
+| Key | Description | Default |
+|-----|-------------|---------|
+| `RUNTIME_DIR` | Base directory where the run-time data of all VMM instances are stored. | `/run/compute-api/vms` |
+| `LOG_DIR` | Base directory where the log files of all VMM instances are stored. | `/var/log/compute-api/vms` |
+| `DATA_DIR` | Base directory where the persistent data of all VMM instances is stored. | `/var/lib/compute-api/vms` |
+| `KERNEL_FIRMWARE` | Path of the hypervisor kernel firmware. | `./hypervisor-fw` |
+
+## Compile-time feature flags
+
+- With `default` features, the service behaves as documented above.
+- With the feature `openapi` enabled, it is possible export the OpenAPI
+  Specification of the service into a local `openapi.json` file via
+  a feature-gated binary target `node-l2-net-api-oas-exporter` like
+  this: `cargo run --bin compute-api-oas-exporter --features=openapi`.

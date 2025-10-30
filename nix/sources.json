@@ -1,0 +1,44 @@
+{
+    "crane": {
+        "branch": "master",
+        "description": "A Nix library for building cargo projects. Never build twice thanks to incremental artifact caching.",
+        "homepage": "https://crane.dev",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "27025ab71bdca30e7ed0a16c88fd74c5970fc7f5",
+        "sha256": "1q7gxxzaq5k57bgn5f5x2qxyvb39jm9idf3kvhaxp7y9c4ygb2yw",
+        "type": "tarball",
+        "url": "https://github.com/ipetkov/crane/archive/27025ab71bdca30e7ed0a16c88fd74c5970fc7f5.tar.gz",
+        "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
+    },
+    "nixpkgs": {
+        "branch": "nixos-unstable",
+        "description": "Nix Packages collection",
+        "homepage": "",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2057814051972fa1453ddfb0d98badbea9b83c06",
+        "sha256": "1a8jafyawg8mysv787q0cwghkza9kahbbniism7v2rcxas89b575",
+        "type": "tarball",
+        "url": "https://github.com/NixOS/nixpkgs/archive/2057814051972fa1453ddfb0d98badbea9b83c06.tar.gz",
+        "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
+    },
+    "openapi-proxy": {
+        "branch": "main",
+        "repo": "git@github.com:darksol-cloud/openapi-proxy.git",
+        "rev": "0afd33eadc4cec4f8abed14f2865f13dfddadb13",
+        "type": "git"
+    },
+    "rust-overlay": {
+        "branch": "master",
+        "description": "Pure and reproducible nix overlay of binary distributed rust toolchains",
+        "homepage": "",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "aecf31120156fe47a7d1992aa814052910178fca",
+        "sha256": "1m93n1s1nf8mil1s4mqhzfadfs181dambg9kb91pg2hqvg6d5snk",
+        "type": "tarball",
+        "url": "https://github.com/oxalica/rust-overlay/archive/aecf31120156fe47a7d1992aa814052910178fca.tar.gz",
+        "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
+    }
+}

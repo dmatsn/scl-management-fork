@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[default]
+api_url = "https://127.0.0.1:8008/api/v1"
+certificate_file = "config/certs/ca.crt"
+identity_file = "config/certs/sclctl.id"

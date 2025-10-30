@@ -1,0 +1,17 @@
+# Client configuration
+
+[req]
+prompt = no
+distinguished_name = dn
+req_extensions = v3_req
+
+[dn]
+emailAddress = contact@seven.example
+O = SeVEn
+L = Dresden
+C = DE
+
+[v3_req]
+basicConstraints = CA:FALSE
+keyUsage = critical, digitalSignature, nonRepudiation, keyEncipherment
+extendedKeyUsage = critical, clientAuth

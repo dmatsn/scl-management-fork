@@ -1,0 +1,32 @@
+# Server configuration
+
+[req]
+prompt = no
+distinguished_name = dn
+req_extensions = v3_req
+
+[dn]
+emailAddress = contact@seven.example
+O = SeVEn
+L = Dresden
+C = DE
+
+[v3_req]
+basicConstraints = CA:FALSE
+keyUsage = critical, digitalSignature, nonRepudiation, keyEncipherment
+extendedKeyUsage = critical, serverAuth
+subjectAltName = @alt_names
+
+[alt_names]
+IP.1 = 127.0.0.1
+DNS.1 = localhost
+DNS.2 = api.seven.example
+DNS.3 = singlenode
+DNS.4 = sclApiNode
+DNS.5 = imApiNode
+DNS.6 = computeNode0
+DNS.7 = computeNode1
+DNS.8 = network.computeNode0
+DNS.9 = network.computeNode1
+DNS.10 = compute.computeNode0
+DNS.11 = compute.computeNode1
