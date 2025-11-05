@@ -5,10 +5,10 @@
         "homepage": "https://crane.dev",
         "owner": "ipetkov",
         "repo": "crane",
-        "rev": "27025ab71bdca30e7ed0a16c88fd74c5970fc7f5",
-        "sha256": "1q7gxxzaq5k57bgn5f5x2qxyvb39jm9idf3kvhaxp7y9c4ygb2yw",
+        "rev": "50700219af884287ad7c85507e2f163b23a027a9",
+        "sha256": "04p9ndavzaw4sjvd9vvb0wd4kikhs1inr8m5m33513hpnn0612va",
         "type": "tarball",
-        "url": "https://github.com/ipetkov/crane/archive/27025ab71bdca30e7ed0a16c88fd74c5970fc7f5.tar.gz",
+        "url": "https://github.com/ipetkov/crane/archive/50700219af884287ad7c85507e2f163b23a027a9.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "nixpkgs": {
@@ -17,10 +17,10 @@
         "homepage": "",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2057814051972fa1453ddfb0d98badbea9b83c06",
-        "sha256": "1a8jafyawg8mysv787q0cwghkza9kahbbniism7v2rcxas89b575",
+        "rev": "b3d51a0365f6695e7dd5cdf3e180604530ed33b4",
+        "sha256": "1p015n2jb2sjx15cny60kch4d6k59ff0xrxa51kacrffkswl7y72",
         "type": "tarball",
-        "url": "https://github.com/NixOS/nixpkgs/archive/2057814051972fa1453ddfb0d98badbea9b83c06.tar.gz",
+        "url": "https://github.com/NixOS/nixpkgs/archive/b3d51a0365f6695e7dd5cdf3e180604530ed33b4.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "openapi-proxy": {
@@ -35,10 +35,10 @@
         "homepage": "",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "aecf31120156fe47a7d1992aa814052910178fca",
-        "sha256": "1m93n1s1nf8mil1s4mqhzfadfs181dambg9kb91pg2hqvg6d5snk",
+        "rev": "4e8e5dfb8e649d3e05d9a173ce9a9cb0498e89c2",
+        "sha256": "0wxll43kf4dv0adxc1i73rf8v7bv4rgzrrz85bk6s2b7caag2vhi",
         "type": "tarball",
-        "url": "https://github.com/oxalica/rust-overlay/archive/aecf31120156fe47a7d1992aa814052910178fca.tar.gz",
+        "url": "https://github.com/oxalica/rust-overlay/archive/4e8e5dfb8e649d3e05d9a173ce9a9cb0498e89c2.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     }
 }
