@@ -25,8 +25,8 @@
     },
     "openapi-proxy": {
         "branch": "main",
-        "repo": "git@github.com:darksol-cloud/openapi-proxy.git",
-        "rev": "0afd33eadc4cec4f8abed14f2865f13dfddadb13",
+        "repo": "git@gitlab.com:alasca.cloud/scl/openapi-proxy.git",
+        "rev": "f66482a7c4358aad3e67fa7d1b3289d33224752b",
         "type": "git"
     },
     "rust-overlay": {
