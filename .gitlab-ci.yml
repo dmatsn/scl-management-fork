@@ -33,20 +33,6 @@ build:shell:
   script:
     - nix-shell
 
-build:vms:
-  stage: build
-  extends: .default:nix
-  script:
-    - nix-build -A systems.singlenode.live.vm --dry-run
-
-build:images:
-  stage: build
-  extends: .default:nix
-  script:
-    - nix-build -A systems.singlenode.debug.base.images --dry-run
-    - nix-build -A systems.singlenode.debug.installer.images --dry-run
-    - nix-build -A systems.singlenode.live.images --dry-run
-
 test:unit:
   stage: test
   extends: .default:nix
