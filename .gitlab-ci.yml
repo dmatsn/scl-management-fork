@@ -142,7 +142,7 @@ nix-docs:
 pages:
   stage: deploy
   extends: .default:nix
-  only: [ master ]
+  only: [ main ]
   script:
     - nix-build -A docs.rendered
     - mkdir -p public/
