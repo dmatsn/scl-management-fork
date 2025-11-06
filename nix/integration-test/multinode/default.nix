@@ -137,7 +137,7 @@ let
               certFile = "${certs}/openapi-proxy.crt";
               keyFile = "${certs}/openapi-proxy.key";
             };
-        }];
+          }];
 
         };
 
@@ -169,7 +169,7 @@ let
         '';
       };
 
-      ${computeNode0} = { config, ...}: {
+      ${computeNode0} = { config, ... }: {
         imports = [ computeNodeModule ];
 
 
@@ -221,7 +221,7 @@ let
         };
       };
 
-      ${computeNode1} = {config, ...}: {
+      ${computeNode1} = { config, ... }: {
         imports = [ computeNodeModule ];
 
         services.openapi-proxy.services.node-api = {

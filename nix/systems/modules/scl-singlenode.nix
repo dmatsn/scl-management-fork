@@ -35,15 +35,15 @@ in
         jwksUri = "http://${sclApiUrl}:${toString jwtDispenserPort}/jwk_set";
       };
       backends = [{
-          matchingPatterns = [ "*" ];
-          openApiFile = pkgs.scl.ima-openapi;
-          uri = "https://127.0.0.1:${toString sclApiPort}";
-          clientTls = {
-            caFile = "${certs}/ca.crt";
-            certFile = "${certs}/openapi-proxy.crt";
-            keyFile = "${certs}/openapi-proxy.key";
+        matchingPatterns = [ "*" ];
+        openApiFile = pkgs.scl.ima-openapi;
+        uri = "https://127.0.0.1:${toString sclApiPort}";
+        clientTls = {
+          caFile = "${certs}/ca.crt";
+          certFile = "${certs}/openapi-proxy.crt";
+          keyFile = "${certs}/openapi-proxy.key";
         };
-        }];
+      }];
       serverTls = {
         caFile = "${certs}/ca.crt";
         certFile = "${certs}/openapi-proxy-server.crt";
