@@ -21,7 +21,7 @@ rec {
   docs = callPackage ./docs { inherit scl-mgmt scl-tf-provider; };
 
   checks = {
-    inherit (callPackage ./checks { }) docs shellcheck;
+    inherit (callPackage ./checks { }) docs shellcheck gofmt;
 
     scl-management = { inherit (scl-mgmt) clippy coverage fmt test; };
 

@@ -95,7 +95,7 @@ check:fmt:
   script:
     - nix-build -A checks.scl-management.fmt
     - nix-shell --run "nixpkgs-fmt --check ."
-    - nix-shell --run "test -z $(gofmt -l .)"
+    - nix-build -A checks.gofmt
 
 check:clippy:
   stage: check

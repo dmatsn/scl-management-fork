@@ -6,6 +6,10 @@
     sclSrc = lib.sourceFilesBySuffices ../.. [ ".sh" ];
   };
 
+  gofmt = callPackage ./gofmt.nix {
+    sclSrc = lib.sourceFilesBySuffices ../.. [ ".go" ];
+  };
+
   docs = {
     documentation-image-format = callPackage ./deny-image-formats-other-than-svg-in-docs {
       sclSrc = lib.sourceFilesBySuffices ../.. [ ".md" ];
