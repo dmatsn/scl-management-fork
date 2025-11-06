@@ -18,7 +18,7 @@ stdenv.mkDerivation {
   ] ++ (with python3Packages; [
     mkdocs
     mkdocs-material
-    mkdocs-swagger-ui-tag
+    mkdocs-redoc-tag
   ]);
 
   shellHook = ''
