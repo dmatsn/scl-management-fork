@@ -41,6 +41,8 @@ pub enum VmStatus {
 #[serde(rename_all = "snake_case")]
 pub struct VmConfig {
     pub vcpu: u32,
+    #[serde(default)]
+    pub vcpu_kvm_hyperv: bool,
     pub memory_mb: u32,
     /// [`Volume`] UUIDs that the VM should use.
     #[serde(default)]

@@ -196,6 +196,7 @@ impl CloudHypervisor {
             "cpus": {
                 "boot_vcpus": vm_config.vcpu,
                 "max_vcpus": vm_config.vcpu,
+                "kvm_hyperv": vm_config.vcpu_kvm_hyperv,
             },
             "memory": {
                 // MiB -> Byte
@@ -583,6 +584,7 @@ mod test {
     fn vm_config() -> VmConfig {
         VmConfig {
             vcpu: 1,
+            vcpu_kvm_hyperv: true,
             memory_mb: 4096,
             block_devices: vec![
                 Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
@@ -651,6 +653,7 @@ mod test {
             },
             "cpus": {
                 "boot_vcpus": 1,
+                "kvm_hyperv":true,
                 "max_vcpus": 1
             },
             "devices": [
