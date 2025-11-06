@@ -94,7 +94,7 @@ check:fmt:
   extends: .default:nix
   script:
     - nix-build -A checks.scl-management.fmt
-    - nix-shell --run "nixpkgs-fmt --check ."
+    - nix-build -A checks.nixpkgs-fmt
     - nix-build -A checks.gofmt
 
 check:clippy:
