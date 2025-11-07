@@ -49,6 +49,8 @@ pub struct VmConfig {
     pub network_devices: Vec<NetworkDevice>,
     /// The desired state of the VM.
     pub target_state: TargetVmStatus,
+    #[serde(default)]
+    pub pci_devices: Vec<PciDevice>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]

@@ -587,6 +587,7 @@ mod test {
                 ..Default::default()
             })],
             target_state: TargetVmStatus::Running,
+            ..Default::default()
         }
     }
 

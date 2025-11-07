@@ -94,6 +94,7 @@ impl ComputeApiConfig {
                     target_state: vm_state,
                     block_devices,
                     network_devices,
+                    ..Default::default()
                 },
             ),
         })
