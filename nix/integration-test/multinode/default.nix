@@ -101,12 +101,6 @@ let
         };
         security.pam.services.sshd.allowNullPassword = true;
 
-        # A route to the gateway node is required to access the VMs from the clientNode
-        networking.interfaces.eth1.ipv4.routes = [{
-          address = "192.168.168.0";
-          prefixLength = 24;
-          via = "192.168.1.2";
-        }];
 
         virtualisation.forwardPorts = [
           { from = "host"; host.port = 2222; guest.port = 22; }
@@ -172,7 +166,9 @@ let
       ${computeNode0} = { config, ... }: {
         imports = [ computeNodeModule ];
 
-
+        environment.systemPackages = with pkgs; [
+          iproute2
+        ];
 
         services.openapi-proxy.services.node-api = {
           inherit logLevel;
@@ -267,6 +263,13 @@ let
     ${imApiNode}.wait_for_unit("multi-user.target")
     ${computeNode0}.wait_for_unit("multi-user.target")
     ${computeNode1}.wait_for_unit("multi-user.target")
+    import json
+    # Somehow the IP address of the spawned VMs are not super deterministic, even though they should.
+    # Dynamically set a route so the clientNode can reach the VMs spawned by the SCL via the gateway (managed by L3 controller on computeNode0).
+    print(${computeNode0}.succeed("ip a s eth1"))
+    output = json.loads(${computeNode0}.succeed("ip -j -4 addr show dev eth1"))
+    ipv4 = output[0]["addr_info"][0]["local"]
+    ${clientNode}.succeed(f"ip route add 192.168.168.0/24 via {ipv4} dev eth1")
   '';
 in
 
@@ -277,7 +280,6 @@ in
     inherit nodes;
 
     testScript = { nodes, ... }: ''
-      import json
       import time
 
       ${initScript { inherit nodes; }}
