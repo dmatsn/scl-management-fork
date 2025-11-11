@@ -168,6 +168,7 @@ async fn fetch_image(client: &reqwest::Client, url: &str) -> Result<reqwest::Res
 fn allocate(path: &Path, size_bytes: u64) -> Result<()> {
     Ok(fs::OpenOptions::new()
         .create(true)
+        .truncate(true)
         .write(true)
         .open(path)?
         .set_len(size_bytes)?)

@@ -5,6 +5,8 @@ mod vms;
 use axum::extract::FromRef;
 use node_lib::aide_helpers::router::RouterType;
 
+// False positive: ComputeApiClient is used in the VM controller.
+#[allow(unused_imports)]
 pub use client::ComputeApiClient;
 pub use vms::HypervisorState;
 

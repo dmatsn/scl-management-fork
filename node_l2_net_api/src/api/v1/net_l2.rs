@@ -68,10 +68,7 @@ async fn create_vlan(
     let net_ns_name = derive_net_ns_name_from(&vlan_tag);
     let bridge_name = derive_bridge_name_from(&vlan_tag);
 
-    let has_net_ns = ip_netns::get_net_ns_names(run_command)?
-        .iter()
-        .any(|ns_name| *ns_name == net_ns_name);
-
+    let has_net_ns = ip_netns::get_net_ns_names(run_command)?.contains(&net_ns_name);
     if !has_net_ns {
         ip_netns::create_network_namespace_and_enable_lo(run_command, &net_ns_name)?;
         ip_link::create_bridge(run_command, &bridge_name, Some(&net_ns_name))?;
@@ -217,10 +214,8 @@ async fn create_tap_device(
         return Err(ErrorResponse::conflict(&error_msg));
     }
 
-    let has_default_bridge = ip_link::get_bridge_names(run_command, &net_ns_name)?
-        .iter()
-        .any(|br_name| *br_name == bridge_name);
-
+    let has_default_bridge =
+        ip_link::get_bridge_names(run_command, &net_ns_name)?.contains(&bridge_name);
     if has_default_bridge {
         ip_link::link_device_with_bridge(
             run_command,

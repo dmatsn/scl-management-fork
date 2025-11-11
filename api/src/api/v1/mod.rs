@@ -52,9 +52,9 @@ pub mod response {
     /// # Arguments
     ///
     /// * `response_type` - Identifier of a uniform return type of a unique server response,
-    /// which may contain data or errors.
+    ///   which may contain data or errors.
     /// * `response_value_type` - Identifier of a struct used as a container to keep the data
-    /// returned by the server response, i.e. "response_type".
+    ///   returned by the server response, i.e. "response_type".
     /// * `status_code` - HTTP [StatusCode] of the server response.
     macro_rules! create_response_type {
         ($response_type:ident, $response_value_type:ident, $status_code:expr) => {

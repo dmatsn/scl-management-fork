@@ -688,6 +688,6 @@ mod test {
     #[test]
     fn random_device_name_length_equals_15() {
         let name = generate_device_name();
-        assert_eq!(15, name.as_bytes().len());
+        assert_eq!(15, name.len());
     }
 }

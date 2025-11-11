@@ -569,7 +569,7 @@ where
 ///
 /// This function should work with any valid [SclObject] DB key since they all contain a [MetaData]
 /// and our JSON deserialization configuration does not deny the presence of unrelated fields.
-async fn fetch_metadata_by_key_synced<'e>(key: String, db: &Database) -> Result<MetaData> {
+async fn fetch_metadata_by_key_synced(key: String, db: &Database) -> Result<MetaData> {
     // SynchronizedAccess::fetch_one_from_db_synced can't be reused since it requires to
     // implement [SclObject] (produces some corner cases regarding api / db path methods)
     // and [SynchronizedAccess] (with new corner cases concerning create / update / delete methods)
@@ -780,12 +780,11 @@ pub mod test {
     async fn fetch_from_db_synced_db_fails() {
         let mut mock: MockEtcdBackend = mock_db();
         mock.expect_get()
-            .returning(|_key, _options| Err(Error::Database(EtcdPoolError::Closed)));
+            .returning(|_key, _options| Err(Error::Database(Box::new(EtcdPoolError::Closed))));
         let r =
             DummyObject::fetch_from_db_synced(DummyObject::db_key(None, None), None, &mock.into())
                 .await;
-
-        assert!(matches!(r, Err(Error::Database(EtcdPoolError::Closed))),);
+        assert!(matches!(r, Err(Error::Database(ref e)) if matches!(**e, EtcdPoolError::Closed)));
     }
 
     #[tokio::test]

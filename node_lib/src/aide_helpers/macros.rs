@@ -6,14 +6,14 @@
 /// * `router: RouterType<T>` - Router to register the route/endpoints on.
 /// * `path: &str` - Path to route where the endpoints should be registered
 /// * `transform: impl FnOnce(TransformPathItem) -> TransformPathItem` -
-///     Additional documentation transform that gets executed on all endpoints
+///   Additional documentation transform that gets executed on all endpoints
 /// * `endpoints: ["method => endpoint_handler, docs_handler"...]` -
-///     Registers endpoint handlers
+///   Registers endpoint handlers
 ///     * `method: HttpMethod` - HTTP method the handler should cover
 ///     * `endpoint_handler: Handler<_, _, _> + OperationHandler<_, _>` -
-///         Axum handler
+///       Axum handler
 ///     * `docs_handler: FnOnce(TransformOperation) -> TransformOperation` -
-///         Aide documentation transform to attach documentation
+///       Aide documentation transform to attach documentation
 ///
 /// Usage:
 /// ```
