@@ -31,7 +31,7 @@ build:shell:
   stage: build
   extends: .default:nix
   script:
-    - nix-shell
+    - nix-build shell.nix
 
 test:unit:
   stage: test
