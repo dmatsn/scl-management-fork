@@ -28,7 +28,7 @@ schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, default-features = false, features = ["time"] }
-uuid = { version = "1.4", default-features = false, features = ["v5"] }
+uuid = { workspace = true, features = ["v5"] }
 rustls-webpki = { version = "0.101.6" }
 
 [dev-dependencies]
