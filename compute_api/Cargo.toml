@@ -38,5 +38,5 @@ serde_yaml = { version = "0.9" }
 simple_logger = { workspace = true }
 tokio = { workspace = true, default-features = false, features = ["macros", "rt-multi-thread", "signal"] }
 tracing = { version = "0.1", default-features = false, features = ["log"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "tracing-log"] }
+tracing-subscriber = { workspace = true, features = [ "tracing-log"] }
 uuid = { version = "1.4", default-features = false, features = ["serde", "v4", "v5"] }
