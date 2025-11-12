@@ -20,7 +20,7 @@ openapi = [ "aide", "clap", "node-lib/openapi", "schemars", "scl-lib/openapi"]
 
 [dependencies]
 aide = { workspace = true, optional = true }
-api_client = { git = "https://github.com/cloud-hypervisor/cloud-hypervisor", tag="v28.3" }
+api_client = { git = "https://github.com/cloud-hypervisor/cloud-hypervisor", tag="v49.0" }
 async-trait = { version = "0.1" }
 axum = { workspace = true }
 axum-server = { version = "0.5", default-features = false }
