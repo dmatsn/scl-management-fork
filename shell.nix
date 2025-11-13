@@ -31,8 +31,4 @@ pkgs.mkShell {
     util-linux
     zlib
   ];
-
-  inputsFrom = [
-    (import ./default.nix { }).docs.rendered
-  ];
 }

@@ -66,41 +66,41 @@ func resourceSevenRouter() *schema.Resource {
 }
 
 func resourcePortForwardingRule() *schema.Resource {
-    return &schema.Resource{
-        Description: "Port forwarding rule",
-        Schema: map[string]*schema.Schema{
-            "src_port": &schema.Schema{
-                Type:        schema.TypeInt,
-                Description: "The source port associated with the external IP.",
-                Required:    true,
-            },
-            "dst_ip": &schema.Schema{
-                Type:        schema.TypeString,
-                Description: "The destination IPv4 address to forward traffic to.",
-                Required:    true,
-            },
-            "dst_port": &schema.Schema{
-                Type:        schema.TypeInt,
-                Description: "The destination port to forward traffic to.",
-                Required:    true,
-            },
-        },
-    }
+	return &schema.Resource{
+		Description: "Port forwarding rule",
+		Schema: map[string]*schema.Schema{
+			"src_port": &schema.Schema{
+				Type:        schema.TypeInt,
+				Description: "The source port associated with the external IP.",
+				Required:    true,
+			},
+			"dst_ip": &schema.Schema{
+				Type:        schema.TypeString,
+				Description: "The destination IPv4 address to forward traffic to.",
+				Required:    true,
+			},
+			"dst_port": &schema.Schema{
+				Type:        schema.TypeInt,
+				Description: "The destination port to forward traffic to.",
+				Required:    true,
+			},
+		},
+	}
 }
 
 func parseForwardingRules(d *schema.ResourceData, key string) []client.Destination {
-    var forwardedPorts []client.Destination
+	var forwardedPorts []client.Destination
 
-    for _, v := range d.Get(key).([]interface{}) {
-        var fwd client.Destination
-        keyval := v.(map[string]interface{})
-        fwd.SrcPort = keyval["src_port"].(int)
-        fwd.DstIp = keyval["dst_ip"].(string)
-        fwd.DstPort = keyval["dst_port"].(int)
-        forwardedPorts = append(forwardedPorts, fwd)
-    }
+	for _, v := range d.Get(key).([]interface{}) {
+		var fwd client.Destination
+		keyval := v.(map[string]interface{})
+		fwd.SrcPort = keyval["src_port"].(int)
+		fwd.DstIp = keyval["dst_ip"].(string)
+		fwd.DstPort = keyval["dst_port"].(int)
+		forwardedPorts = append(forwardedPorts, fwd)
+	}
 
-    return forwardedPorts
+	return forwardedPorts
 }
 
 func resourceSevenRouterCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {

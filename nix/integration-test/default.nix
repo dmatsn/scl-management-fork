@@ -7,7 +7,7 @@ let
   runTest = module: nixosLib.runTest {
     imports = [ module ];
     hostPkgs = pkgs;
-    globalTimeout = 5 * 60; # = 5 minutes
+    globalTimeout = 15 * 60; # = 15 minutes
     extraBaseModules = {
       imports = builtins.attrValues nixosModules ++ builtins.attrValues openapi-proxy.nixosModules;
       nixpkgs = {

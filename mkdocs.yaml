@@ -26,10 +26,8 @@ theme:
 
 plugins:
   - search
-  - tags:
-      tags_file: index.md
-  - swagger-ui-tag:
-      validatorUrl: "none"
+  - tags
+  - redoc-tag
 
 nav:
   - About: index.md

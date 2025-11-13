@@ -1,1 +1,1 @@
-<swagger-ui src="./external-openapi.json"/>
+<redoc src="./external-openapi.json"/>

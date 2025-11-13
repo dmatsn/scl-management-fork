@@ -55,15 +55,15 @@ in
       };
 
       backends = [{
-          matchingPatterns = [ "*" ];
-          openApiFile = pkgs.scl.ima-openapi;
-          uri = "https://imApiNode:${toString sclApiPort}";
-          clientTls = {
-            caFile = "${certs}/ca.crt";
-            certFile = "${certs}/openapi-proxy.crt";
-            keyFile = "${certs}/openapi-proxy.key";
-          };
-        }];
+        matchingPatterns = [ "*" ];
+        openApiFile = pkgs.scl.ima-openapi;
+        uri = "https://imApiNode:${toString sclApiPort}";
+        clientTls = {
+          caFile = "${certs}/ca.crt";
+          certFile = "${certs}/openapi-proxy.crt";
+          keyFile = "${certs}/openapi-proxy.key";
+        };
+      }];
     };
 
   };

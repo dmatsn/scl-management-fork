@@ -56,20 +56,20 @@ func resourceVirtualMachine() *schema.Resource {
 			},
 			"spec_local_boot_volume": {
 				Description: "The local boot Volume of the VM.",
-				Type: schema.TypeSet,
-				Optional: true,
+				Type:        schema.TypeSet,
+				Optional:    true,
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
-					  "size_mib": {
-						Description: "Size of the volume in MebiByte.",
-						Type:     schema.TypeInt,
-						Required: true,
-					  },
-					  "image": {
-						Description: "URL of a remote image for initialising the volume.",
-						Type:     schema.TypeString,
-						Required: true,
-					  },
+						"size_mib": {
+							Description: "Size of the volume in MebiByte.",
+							Type:        schema.TypeInt,
+							Required:    true,
+						},
+						"image": {
+							Description: "URL of a remote image for initialising the volume.",
+							Type:        schema.TypeString,
+							Required:    true,
+						},
 					},
 				},
 			},
@@ -230,7 +230,7 @@ func resourceVirtualMachineRead(ctx context.Context, d *schema.ResourceData, met
 	if err := d.Set("spec_boot_volume", vm.Spec.BootVolume.(map[string]interface{})["volume"]); err != nil {
 		return diag.FromErr(err)
 	}
-	if localVol,ok := vm.Spec.BootVolume.(map[string]interface{})["local"]; ok {
+	if localVol, ok := vm.Spec.BootVolume.(map[string]interface{})["local"]; ok {
 		localBootVolume := make(map[string]interface{})
 		if size, ok := localVol.(map[string]interface{})["sizeMib"]; ok {
 			localBootVolume["size_mib"] = size.(int)
@@ -240,7 +240,7 @@ func resourceVirtualMachineRead(ctx context.Context, d *schema.ResourceData, met
 		}
 		if err := d.Set("spec_local_boot_volume", []interface{}{localBootVolume}); err != nil {
 			return diag.FromErr(err)
-		}	
+		}
 	}
 	if err := d.Set("spec_network_device_name", vm.Spec.NetworkDeviceName); err != nil {
 		return diag.FromErr(err)

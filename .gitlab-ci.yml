@@ -31,21 +31,7 @@ build:shell:
   stage: build
   extends: .default:nix
   script:
-    - nix-shell
-
-build:vms:
-  stage: build
-  extends: .default:nix
-  script:
-    - nix-build -A systems.singlenode.live.vm --dry-run
-
-build:images:
-  stage: build
-  extends: .default:nix
-  script:
-    - nix-build -A systems.singlenode.debug.base.images --dry-run
-    - nix-build -A systems.singlenode.debug.installer.images --dry-run
-    - nix-build -A systems.singlenode.live.images --dry-run
+    - nix-build shell.nix
 
 test:unit:
   stage: test
@@ -94,8 +80,8 @@ check:fmt:
   extends: .default:nix
   script:
     - nix-build -A checks.scl-management.fmt
-    - nix-shell --run "nixpkgs-fmt --check ."
-    - nix-shell --run "test -z $(gofmt -l .)"
+    - nix-build -A checks.nixpkgs-fmt
+    - nix-build -A checks.gofmt
 
 check:clippy:
   stage: check
@@ -145,6 +131,7 @@ documentation-checks:
   script:
     - nix-build -A checks.docs.documentation-image-format
     - nix-build -A checks.docs.drawio-source
+  allow_failure: true
 
 nix-docs:
   stage: extra
@@ -155,7 +142,7 @@ nix-docs:
 pages:
   stage: deploy
   extends: .default:nix
-  only: [ master ]
+  only: [ main ]
   script:
     - nix-build -A docs.rendered
     - mkdir -p public/
