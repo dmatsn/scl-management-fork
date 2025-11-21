@@ -18,7 +18,7 @@ pub(super) type EtcdPoolError = PoolError<etcd_client::Error>;
 #[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 pub enum Error {
     /// Aggregates DB pool and connection errors.
-    Database(EtcdPoolError),
+    Database(Box<EtcdPoolError>),
 
     /// DB write failed because a lost update condition was detected.
     /// Clients have to fetch the most recent object and try again.
@@ -82,13 +82,13 @@ impl error::Error for Error {
 
 impl From<EtcdPoolError> for Error {
     fn from(e: EtcdPoolError) -> Self {
-        Self::Database(e)
+        Self::Database(Box::new(e))
     }
 }
 
 impl From<etcd_client::Error> for Error {
     fn from(e: etcd_client::Error) -> Self {
-        Self::Database(EtcdPoolError::Backend(e))
+        Self::Database(Box::new(EtcdPoolError::Backend(e)))
     }
 }
 

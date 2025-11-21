@@ -202,7 +202,7 @@ impl SclClient {
     }
 
     /// Performs a HTTP GET request to the SCL API to fetch and return a object of type `T`.
-    pub async fn show<'a, T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<T, Error> {
+    pub async fn show<T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<T, Error> {
         let url = format!("{}{}", self.api_url, req.url_path());
         self.client
             .get(url)
@@ -216,7 +216,7 @@ impl SclClient {
     }
 
     /// Performs a HTTP DELETE request to the SCL API to delete a object of type `T`.
-    pub async fn delete<'a, T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<(), Error> {
+    pub async fn delete<T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<(), Error> {
         let url = format!("{}{}", self.api_url, req.url_path());
         self.client
             .delete(url)
@@ -229,7 +229,7 @@ impl SclClient {
     }
 
     /// Performs a HTTP POST request to the SCL API to create a object of type `T`.
-    pub async fn create<'a, T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<(), Error> {
+    pub async fn create<T: SclObject>(&self, req: &SclRequest<'_, T>) -> Result<(), Error> {
         let url = format!("{}{}", self.api_url, req.url_path());
         match req.body {
             Some(body) => self.client.post(url).json(body),

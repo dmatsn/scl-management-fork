@@ -155,6 +155,7 @@ impl CloudHypervisor {
             fs::OpenOptions::new()
                 .write(true)
                 .create(true)
+                .truncate(true)
                 .open(self.vmm_config_path(uuid))
                 .map_err(|e| {
                     HypervisorError(format!("Failed to open VMM configuration file: {}", e))

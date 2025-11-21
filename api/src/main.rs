@@ -8,7 +8,7 @@ use scl_api_lib::api;
 use scl_api_lib::config::initialize_configuration;
 
 #[tokio::main]
-async fn main() -> Result<(), api::ApiBuilderError> {
+async fn main() -> Result<(), Box<api::ApiBuilderError>> {
     let config = initialize_configuration();
     tracing_subscriber::registry()
         .with(LevelFilter::from(config.log_level))

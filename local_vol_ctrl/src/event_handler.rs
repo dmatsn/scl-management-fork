@@ -76,7 +76,11 @@ pub fn resize(path: &Path, size_in_bytes: u64) -> Command {
 ///
 /// If the file does not exist, create it.
 pub fn allocate(path: &Path, size_in_bytes: u64) -> Result<()> {
-    let file = OpenOptions::new().create(true).write(true).open(path)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(path)?;
     file.set_len(size_in_bytes).map_err(Error::AllocationFailed)
 }
 
@@ -403,7 +407,7 @@ where
                 Err(ref error) => log::error!(
                     "failed to synchronize state of volume {}: {}",
                     id(&volume),
-                    error.to_string()
+                    error
                 ),
             };
         }

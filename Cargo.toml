@@ -23,10 +23,15 @@ edition = "2021"
 [workspace.dependencies]
 axum = { version = "0.6", default-features = false, features = ["headers", "json", "macros", "tracing", "query"] }
 aide = { version = "0.12", features = ["axum", "axum-extra", "http", "macros", "redoc"] }
-clap = { version = "4.3.0", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+figment = { version = "0.10", default-features = false, features = ["env", "toml"] }
 log = { version = "0.4", features = ["std", "serde"] }
+reqwest = { version = "0.11", default-features = false }
 schemars = { version = "0.8", features = ["preserve_order", "uuid1"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
-simple_logger = { version = "4.1", default-features = false }
-tokio = { version = "1.28", default-features = false }
+simple_logger = { version = "5.1", default-features = false }
+tokio = { version = "1.48", default-features = false }
+tracing = { version = "0.1", default-features = false, features = ["log"] }
+tracing-subscriber = { version = "0.3.2", default-features = false, features = ["env-filter", "fmt"] }
+uuid = { version = "1.18", default-features = false }

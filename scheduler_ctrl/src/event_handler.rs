@@ -269,7 +269,7 @@ mod test {
 
         let mut vm = example_vm();
         let r = VmHandler::select_first_fitting_node(&vm, &nodes);
-        assert_eq!(r.as_ref(), nodes.get(0).map(|n| &n.node.metadata.name));
+        assert_eq!(r.as_ref(), nodes.first().map(|n| &n.node.metadata.name));
 
         vm.spec.resources.ram_mib = 9000;
         vm.spec.resources.vcpu = 9000;

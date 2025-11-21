@@ -11,13 +11,13 @@ path = "src/main.rs"
 
 [dependencies]
 compute-api = { version = "0.1", path = "../compute_api" }
-figment = { version = "0.10", default-features = false, features = ["env", "toml"]}
+figment = { workspace = true }
 log = { workspace = true }
 node-lib = { version = "0.1", path = "../node_lib", features = ["node-manager-utils"] }
 scl-lib = { version = "0.1", path = "../lib" }
 serde = { version = "1.0" }
 simple_logger = { workspace = true }
-tokio = { version = "1.12", default-features = false, features = ["macros", "rt-multi-thread", "time"] }
+tokio = { workspace = true, default-features = false, features = ["macros", "rt-multi-thread", "time"] }
 
 [dev-dependencies]
 lazy_static = { version = "1.4" }
