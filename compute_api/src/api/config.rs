@@ -9,6 +9,7 @@ use figment::{
 use serde::{Deserialize, Serialize};
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::PathBuf;
 
 use tracing::level_filters::LevelFilter;
 
@@ -49,6 +50,8 @@ pub struct Config {
     pub log_level: LogLevel,
     /// CloudHypervisor configuration.
     pub cloud_hypervisor: CloudHypervisorConfig,
+    /// Where everything related to volumes gets stored.
+    pub volume_data_dir: PathBuf,
 }
 
 impl Default for Config {
@@ -58,6 +61,7 @@ impl Default for Config {
             port: 4242,
             log_level: LogLevel::default(),
             cloud_hypervisor: CloudHypervisorConfig::default(),
+            volume_data_dir: PathBuf::from("/var/lib/compute-api/volumes"),
         }
     }
 }

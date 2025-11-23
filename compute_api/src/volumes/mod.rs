@@ -6,22 +6,199 @@ mod error;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-
-use tracing::log::info;
-
-use crate::dto::LocalVolume;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tracing::log::{error, info, warn};
+use uuid::Uuid;
 
 use self::error::Result;
 pub use self::error::VolumeManagerError;
+use crate::dto::{LocalVolume, Volume, VolumeConfig, VolumeStatus, VolumeVmUsage};
 
+/// File name where the user-provided cloud-init network content gets stored.
 const NETWORK_CONFIG_FILE: &str = "network.yaml";
+/// File name where the user-provided source URL of volumes gets stored.
 const URL_FILE: &str = "url.txt";
+/// File name where the user-provided cloud-init user data content gets stored.
 const USER_DATA_FILE: &str = "user-data.yaml";
+/// File name of the resulting volume.
 const VOLUME_FILE: &str = "volume";
 
-/// Returns all [LocalVolume]s stored under the provided `volumes_root` [Path].
-pub fn get_volumes(volumes_root: &Path) -> Result<Vec<(PathBuf, LocalVolume)>> {
-    log::debug!("VolumeManager: Get volumes.");
+#[derive(Clone, Debug)]
+pub struct VolumeManager {
+    /// Where all volume data will be stored.
+    root_dir: PathBuf,
+
+    /// Mutex that guards all volume-related IO operations to keep the relation
+    /// between volumes and VMs consistent.
+    fs_lock: Arc<Mutex<()>>,
+}
+
+impl VolumeManager {
+    pub fn new(root_dir: &Path) -> Self {
+        Self {
+            root_dir: root_dir.to_owned(),
+            fs_lock: Arc::new(Mutex::new(())),
+        }
+    }
+
+    /// Returns the directory path where the volume and related data is stored.
+    ///
+    /// Does not check if the path exists.
+    pub fn get_volume_dir_path(&self, uuid: &Uuid) -> PathBuf {
+        let uuid_path = PathBuf::from(uuid.to_string());
+        self.root_dir.clone().join(uuid_path)
+    }
+
+    /// Returns the path where the volume file is located. Perfect for hypervisors.
+    ///
+    /// Does not check if the path exists.
+    pub fn get_volume_file_path(&self, uuid: &Uuid) -> PathBuf {
+        let uuid_path = PathBuf::from(uuid.to_string());
+        self.root_dir.clone().join(uuid_path).join(VOLUME_FILE)
+    }
+
+    /// Returns a list of all volume identifiers.
+    pub async fn get_volumes_uuid(&self) -> Result<Vec<Uuid>> {
+        log::debug!("VolumeManager: Get volumes.");
+        let _guard = self.fs_lock.lock().await;
+
+        let mut uuids = vec![];
+        let vols = get_volume_dirs(self.root_dir.as_path())?;
+        for vol in vols {
+            let dir_name = match vol.file_name() {
+                Some(dir_name) => dir_name.to_string_lossy(),
+                None => break, // Skip "..".
+            };
+            match Uuid::parse_str(&dir_name) {
+                Ok(uuid) => uuids.push(uuid),
+                Err(_) => {
+                    // There could be unsupported files, but we don't want to fail because
+                    // of that.
+                    warn!(
+                        "Encountered unexpected file while scanning for volumes: {}",
+                        vol.to_string_lossy()
+                    )
+                }
+            };
+        }
+
+        Ok(uuids)
+    }
+
+    /// Returns the [`Volume`] for the given [`Uuid`] or raises [`VolumeManagerError::VolumeDoesNotExist`]
+    /// if the volumes does not exist.
+    pub async fn get_volume(&self, uuid: &Uuid) -> Result<Volume> {
+        log::debug!("VolumeManager: Get volume.");
+        let _guard = self.fs_lock.lock().await;
+
+        let vol_file = self.get_volume_file_path(uuid);
+        let cfg = read_volume_config_from_fs(vol_file.as_path())?;
+        let vm_usage = match self.danger_get_volume_vm_usage(uuid)? {
+            None => VolumeVmUsage::NotAssociated,
+            Some(u) => VolumeVmUsage::UsedByVm(u),
+        };
+
+        Ok(Volume {
+            config: VolumeConfig::LocalVolume(cfg),
+            status: VolumeStatus { vm_usage },
+        })
+    }
+
+    /// Deletes the [`Volume`] for the given [`Uuid`] or raises [`VolumeManagerError::VolumeDoesNotExist`]
+    /// if the volumes does not exist.
+    pub async fn delete_volume(&self, uuid: &Uuid) -> Result<()> {
+        log::debug!("VolumeManager: Delete volume.");
+        let _guard = self.fs_lock.lock().await;
+
+        let vol_dir = self.get_volume_dir_path(uuid);
+        match self.danger_get_volume_vm_usage(uuid)? {
+            None => fs::remove_dir_all(vol_dir.as_path()).map_err(VolumeManagerError::Io),
+            Some(_p) => Err(VolumeManagerError::VolumeIsBusy),
+        }
+    }
+
+    /// Create the [`Volume`] for the given [`Uuid`]. Raises [`VolumeManagerError::UpdateDenied`]
+    /// if a volume for the same UUID already exists.
+    pub async fn create_volume(&self, uuid: &Uuid, cfg: &VolumeConfig) -> Result<PathBuf> {
+        log::debug!("VolumeManage: Create volume.");
+        let _guard = self.fs_lock.lock().await;
+
+        // Deny any updates to existing volumes.
+        let vol_dir = self.get_volume_dir_path(uuid);
+        if vol_dir.exists() {
+            return Err(VolumeManagerError::UpdateDenied);
+        }
+
+        match cfg {
+            VolumeConfig::VolumePath(_p) => {
+                error!("SCL-style Volume paths are currently not supported!");
+                Err(VolumeManagerError::Unsupported)
+            }
+            VolumeConfig::LocalVolume(l) => create_volume(vol_dir.as_path(), l).await,
+        }
+    }
+
+    /// Returns the mutex that is used by the [`VolumeManager`] to lock file system interactions.
+    ///
+    /// Must be used by the hypervisors to guarantee consistency between Volumes and VMs, e.g.
+    /// when a VM is configured to use a volume, it should lock the FS && reserve the Volume via
+    /// [`VolumeManager::danger_set_volume_vm_usage`], etc.
+    pub fn danger_get_fs_lock(&self) -> Arc<Mutex<()>> {
+        self.fs_lock.clone()
+    }
+
+    /// Returns the UUID of the VM that uses the volume, if any.
+    ///
+    /// Danger: This function does not lock the file system. The caller must lock it
+    /// via [`VolumeManager::danger_get_fs_lock`] in advance to guarantee consistent transitions.
+    pub fn danger_get_volume_vm_usage(&self, uuid: &Uuid) -> Result<Option<Uuid>> {
+        let vol_dir = self.get_volume_dir_path(uuid);
+        if !vol_dir.exists() {
+            return Err(VolumeManagerError::VolumeDoesNotExist);
+        }
+
+        let symlink_path = vol_dir.join("used_by_vm");
+        if !symlink_path.exists() {
+            Ok(None)
+        } else {
+            let target = fs::read_link(symlink_path)?;
+            let target_dir_name = match target.file_name() {
+                Some(t) => t.to_string_lossy(),
+                None => return Err(VolumeManagerError::ApplicationError),
+            };
+            let uuid = Uuid::parse_str(&target_dir_name)?;
+            Ok(Some(uuid))
+        }
+    }
+
+    /// Updates the association of a Volume to a VM.
+    ///
+    /// Danger: This function does not lock the file system. The caller must lock it
+    /// via [`VolumeManager::danger_get_fs_lock`] in advance to guarantee consistent transitions.
+    pub fn danger_set_volume_vm_usage(
+        &self,
+        volume_uuid: &Uuid,
+        target_path: Option<&Path>,
+    ) -> Result<()> {
+        let symlink_path = self.get_volume_dir_path(volume_uuid).join("used_by_vm");
+        match (symlink_path.exists(), target_path) {
+            (false, None) => (),
+            (true, None) => fs::remove_file(symlink_path)?,
+            (false, Some(p)) => {
+                std::os::unix::fs::symlink(p, symlink_path)?;
+            }
+            (true, Some(_p)) => {
+                error!("Application error: rebinding symlinks like that is not permitted!");
+                return Err(VolumeManagerError::ApplicationError);
+            }
+        };
+        Ok(())
+    }
+}
+
+/// Returns all file paths stored under the provided `volumes_root` [`Path`].
+fn get_volume_dirs(volumes_root: &Path) -> Result<Vec<PathBuf>> {
     let mut vols = vec![];
     let directory = match fs::read_dir(volumes_root) {
         Ok(dir) => dir,
@@ -30,25 +207,20 @@ pub fn get_volumes(volumes_root: &Path) -> Result<Vec<(PathBuf, LocalVolume)>> {
 
     for file in directory {
         let vol_dir = file?.path();
-        let vol = get_volume(&vol_dir)?;
-        vols.push((vol_dir, vol));
+        vols.push(vol_dir);
     }
 
     Ok(vols)
 }
 
-/// Returns the [LocalVolume] of the provided `vol_path` [Path].
-pub fn get_volume(vol_path: &Path) -> Result<LocalVolume> {
-    log::debug!("VolumeManager: Get volume.");
+/// Returns the [`LocalVolume`] of the provided `vol_path` [`Path`].
+fn read_volume_config_from_fs(vol_path: &Path) -> Result<LocalVolume> {
+    if !vol_path.exists() {
+        return Err(VolumeManagerError::VolumeDoesNotExist);
+    }
 
     let vol_dir = {
         use std::io::{Error, ErrorKind};
-        if !vol_path.exists() {
-            Err(VolumeManagerError::Io(Error::new(
-                ErrorKind::NotFound,
-                "Volume does not exist.",
-            )))?;
-        }
         vol_path.parent().ok_or(VolumeManagerError::Io(Error::new(
             ErrorKind::NotFound,
             "Volume directory does not exist.",
@@ -104,9 +276,8 @@ pub fn get_volume(vol_path: &Path) -> Result<LocalVolume> {
     Ok(volume)
 }
 
-/// Creates a new [LocalVolume] physically and returns the [PathBuf] where it is stored.
-pub async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathBuf> {
-    log::debug!("VolumeManage: Create volume.");
+/// Creates a new [`LocalVolume`] on the disk and returns the [`PathBuf`] where it is stored.
+async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathBuf> {
     fs::create_dir_all(vol_dir)?;
 
     use LocalVolume::*;
@@ -117,12 +288,6 @@ pub async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathB
         }
         CloudInit(config) => create_volume_from_cloud_init(vol_dir, config),
     }
-}
-
-/// Deletes the [LocalVolume] and all it's metadata of the provided [Path].
-pub fn delete_volume(vol_dir: &Path) -> Result<()> {
-    log::debug!("VolumeManager: Delete volume.");
-    Ok(fs::remove_dir_all(vol_dir)?)
 }
 
 /// Conversion from Bytes to MebiBytes.
@@ -162,10 +327,10 @@ async fn fetch_image(client: &reqwest::Client, url: &str) -> Result<reqwest::Res
         .map_err(VolumeManagerError::Http)
 }
 
-/// Allocate storage space for the file at [Path].
+/// Allocate storage space for the file at [`Path`].
 ///
 /// If the file does not exist, create it.
-fn allocate(path: &Path, size_bytes: u64) -> Result<()> {
+pub fn allocate(path: &Path, size_bytes: u64) -> Result<()> {
     Ok(fs::OpenOptions::new()
         .create(true)
         .truncate(true)
@@ -174,7 +339,7 @@ fn allocate(path: &Path, size_bytes: u64) -> Result<()> {
         .set_len(size_bytes)?)
 }
 
-/// Resize file at [Path] to desired `size_bytes`.
+/// Resize file at [`Path`] to desired `size_bytes`.
 //
 // TODO: I would like to implement this without calling qemu-img
 // https://users.rust-lang.org/t/rust-create-sparse-file/57276/4
@@ -196,8 +361,8 @@ fn resize(path: &Path, size_bytes: u64) -> Result<std::process::ExitStatus> {
         .status()?)
 }
 
-/// Create an empty [LocalVolume] file with a desired `size_mib] at the specified `vol_dir`
-/// [Path].
+/// Create an empty [`LocalVolume`] file with a desired `size_mib` at the specified `vol_dir`
+/// [`Path`].
 fn create_empty_volume(vol_dir: &Path, size_mib: u64) -> Result<PathBuf> {
     let vol_path = vol_dir.join("volume");
     let size_bytes = mib_to_bytes(size_mib);
@@ -213,7 +378,7 @@ fn create_empty_volume(vol_dir: &Path, size_mib: u64) -> Result<PathBuf> {
     Ok(vol_path)
 }
 
-/// Create a LocalVolume file with a desired `size_mib` at the specified `vol_dir` [Path] from
+/// Create a LocalVolume file with a desired `size_mib` at the specified `vol_dir` [`Path`] from
 /// image data at `url`.
 async fn create_volume_from_remote_image(
     vol_dir: &Path,
@@ -272,7 +437,7 @@ async fn create_volume_from_remote_image(
 ///
 /// The JSON configuration is converted to YAML, written to disk and the `cloud-loacalds` tool is
 /// used to create the image.
-pub fn create_volume_from_cloud_init(
+fn create_volume_from_cloud_init(
     vol_dir: &Path,
     cloud_init_config: &serde_json::Value,
 ) -> Result<PathBuf> {

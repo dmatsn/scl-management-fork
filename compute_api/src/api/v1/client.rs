@@ -7,7 +7,7 @@ use tracing::log::debug;
 
 use uuid::Uuid;
 
-use crate::dto::{Vm, VmConfig};
+use crate::dto::{Vm, VmConfig, Volume, VolumeConfig};
 
 type Result<T> = std::result::Result<T, reqwest::Error>;
 
@@ -26,6 +26,60 @@ impl ComputeApiClient {
             base_path: "/compute/v1".to_string(),
             client,
         }
+    }
+
+    /// Returns a list of all created [`Volume`]s.
+    pub async fn get_volumes(&self, url: &str) -> Result<Vec<Uuid>> {
+        let url = format!("{}{}/volumes", url, self.base_path);
+        debug!("GET {}", url);
+        self.client
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Vec<Uuid>>()
+            .await
+    }
+
+    /// Returns a [`Volume`] by its [`Uuid`].
+    pub async fn get_volume(&self, url: &str, uuid: &Uuid) -> Result<Volume> {
+        let url = format!("{}{}/volumes/{}", url, self.base_path, uuid);
+        debug!("GET {}", url);
+        self.client
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Volume>()
+            .await
+    }
+
+    /// Creates a new [`Volume`] object under the specified [`Uuid`].
+    pub async fn create_volume_with_uuid(
+        &self,
+        url: &str,
+        uuid: &Uuid,
+        volume_config: &VolumeConfig,
+    ) -> Result<()> {
+        let url = format!("{}{}/volumes?uuid={}", url, self.base_path, uuid);
+        debug!("POST {}: {:?}", url, volume_config);
+        self.client
+            .post(url)
+            .json(volume_config)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        Ok(())
+    }
+
+    /// Deletes the [`Volume`] by its [`Uuid`].
+    pub async fn delete_volume(&self, url: &str, uuid: &Uuid) -> Result<()> {
+        let url = format!("{}{}/volumes/{}", url, self.base_path, uuid);
+        debug!("DELETE {}", url);
+        self.client.delete(url).send().await?.error_for_status()?;
+
+        Ok(())
     }
 
     /// Returns a list of all created [Vm]s.

@@ -6,6 +6,7 @@ use aide::OperationIo;
 #[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
+use crate::volumes::VolumeManagerError;
 pub use api_client::Error as ChvClientError;
 
 /// General error type for hypervisor-related errors.
@@ -29,5 +30,11 @@ impl std::fmt::Display for HypervisorError {
 impl From<ChvClientError> for HypervisorError {
     fn from(e: ChvClientError) -> Self {
         HypervisorError(format!("Cloud Hypervisor client error: {}", e))
+    }
+}
+
+impl From<VolumeManagerError> for HypervisorError {
+    fn from(e: VolumeManagerError) -> Self {
+        HypervisorError(e.to_string())
     }
 }

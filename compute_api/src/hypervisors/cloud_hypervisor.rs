@@ -16,8 +16,8 @@ use std::path::PathBuf;
 
 use uuid::Uuid;
 
-use crate::dto::{BlockDevice, NetworkDevice, Vm, VmConfig, VmStatus};
-use crate::volumes;
+use crate::dto::{NetworkDevice, Vm, VmConfig, VmStatus};
+use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
 
@@ -57,32 +57,20 @@ pub struct CloudHypervisor {
     data_dir: PathBuf,
     // Path of the Cloud Hypervisor kernel firmware file.
     kernel_firmware: PathBuf,
+
+    volume_manager: VolumeManager,
 }
 
 impl CloudHypervisor {
     /// Constructs and returns a [CloudHypervisor] object.
-    pub fn new(
-        runtime_dir: impl Into<PathBuf>,
-        log_dir: impl Into<PathBuf>,
-        data_dir: impl Into<PathBuf>,
-        kernel_firmware: impl Into<PathBuf>,
-    ) -> Self {
+    pub fn new(chv_config: &CloudHypervisorConfig, volume_manager: VolumeManager) -> Self {
         Self {
-            runtime_dir: runtime_dir.into(),
-            log_dir: log_dir.into(),
-            data_dir: data_dir.into(),
-            kernel_firmware: kernel_firmware.into(),
+            runtime_dir: chv_config.runtime_dir.clone(),
+            log_dir: chv_config.log_dir.clone(),
+            data_dir: chv_config.data_dir.clone(),
+            kernel_firmware: chv_config.kernel_firmware.clone(),
+            volume_manager,
         }
-    }
-
-    /// Constructs and returns a [CloudHypervisor] object from a [CloudHypervisorConfig].
-    pub fn from_config(config: &CloudHypervisorConfig) -> Self {
-        Self::new(
-            &config.runtime_dir,
-            &config.log_dir,
-            &config.data_dir,
-            &config.kernel_firmware,
-        )
     }
 
     /// Returns the directory path where the UNIX socket to the VM is located.
@@ -124,11 +112,6 @@ impl CloudHypervisor {
     /// Returns the directory path where the logs for a VM are located.
     fn vmm_log_directory(&self, uuid: &Uuid) -> PathBuf {
         PathBuf::from(&self.log_dir).join(uuid.to_string())
-    }
-
-    /// Returns the directory path where the volumes for a VM are located.
-    fn vmm_volume_directory(&self, uuid: &Uuid) -> PathBuf {
-        PathBuf::from(&self.data_dir).join(format!("{}/volumes", uuid))
     }
 
     /// Try to connect to the UNIX socket of the VM and  returns a [UnixStream].
@@ -184,11 +167,6 @@ impl CloudHypervisor {
         let mut disks: Vec<serde_json::Value> = Vec::new();
         for vol in local_volumes {
             disks.push(serde_json::json!({ "path": &vol.to_string_lossy(), "readonly": false }))
-        }
-        for dev in &vm_config.block_devices {
-            if let BlockDevice::VolumePath(path) = dev {
-                disks.push(serde_json::json!({ "path": &path, "readonly": false }))
-            }
         }
 
         let mut netdevs: Vec<serde_json::Value> = Vec::new();
@@ -346,12 +324,26 @@ impl CloudHypervisor {
             }
         }
 
+        // Free volumes.
+        let binding = self.volume_manager.danger_get_fs_lock();
+        let io_lock = binding.lock();
+        let vmm_config_path = self.vmm_config_path(uuid);
+        if vmm_config_path.exists() {
+            let vm_config = self.read_vm_config_file(uuid)?;
+            for volume_uuid in &vm_config.block_devices {
+                self.volume_manager
+                    .danger_set_volume_vm_usage(volume_uuid, None)
+                    .map_err(|e| HypervisorError(e.to_string()))?;
+            }
+        }
+
         // Remove VMM directories
         let _ = fs::remove_dir_all(socket_dir).log_err();
         let _ = fs::remove_dir_all(self.vmm_log_directory(uuid)).log_err();
         let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
 
         info!("Cloud Hypervisor stopped.");
+        drop(io_lock);
         Ok(())
     }
 }
@@ -399,8 +391,51 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        // Check requested volumes, prepare reservation and absolute paths.
+        let binding = self.volume_manager.danger_get_fs_lock();
+        let _io_lock = binding.lock();
+        let mut local_volume_paths = Vec::new();
+        let mut reserve_volumes = Vec::new();
+        for volume_uuid in &vm_config.block_devices {
+            // The volume must exist.
+            let volume_path = self.volume_manager.get_volume_file_path(volume_uuid);
+            if !volume_path.exists() {
+                return Err(HypervisorError(format!(
+                    "Volume does not exist: {}",
+                    volume_path.to_string_lossy()
+                )));
+            }
+
+            // Check that the volume points to this VM or to no VM.
+            match self
+                .volume_manager
+                .danger_get_volume_vm_usage(volume_uuid)?
+            {
+                None => {
+                    // The volume is not used by any VM. Claim it later after all
+                    // the other volumes have been checked (avoids partial states that
+                    // some volumes get claimed, some errors occur)
+                    reserve_volumes.push(volume_uuid);
+                }
+                Some(target_uuid) => {
+                    if target_uuid != *uuid {
+                        // The volume is used by another VM. Abort!
+                        return Err(HypervisorError(format!(
+                            "Volume {} is already used by VM {}",
+                            volume_uuid, target_uuid
+                        )));
+                    } else {
+                        // The volume already points to our VM. Everything is good!
+                    }
+                }
+            }
+
+            local_volume_paths.push(volume_path);
+        }
+
         // Create the VMM data directory.
-        fs::create_dir_all(self.vmm_data_directory(uuid))
+        let vmm_data_dir = self.vmm_data_directory(uuid);
+        fs::create_dir_all(&vmm_data_dir)
             .map_err(|e| HypervisorError(format!("Failed to create data directory: {}", e)))?;
 
         // Write the received SCL VM configuration to a file.
@@ -409,27 +444,17 @@ impl Hypervisor for CloudHypervisor {
         let vmm_config_path = self.vmm_config_path(uuid);
         // If the VMM configuration file exist, use the old configuration as the VM has already been created.
         if !vmm_config_path.exists() {
-            // The VMM configuration file does not exist, so:
-            //    1. Create volumes
-            //    2. Generate the VMM configuration
-            //    3. Write it to a file
+            // The VMM configuration file does not exist, so generate VMM config and store it in a file.
 
-            // Create LocalVolumes
-            let vmm_volume_dir = self.vmm_volume_directory(uuid);
-            let _ = fs::create_dir_all(&vmm_volume_dir);
-            let mut local_volume_paths = Vec::new();
-            for dev in &vm_config.block_devices {
-                if let BlockDevice::LocalVolume(vol) = dev {
-                    let vol_uuid = Uuid::new_v4();
-                    let vol_dir = PathBuf::from(&vmm_volume_dir).join(vol_uuid.to_string());
-                    let vol_path = volumes::create_volume(&vol_dir, vol)
-                        .await
-                        .map_err(|e| HypervisorError(e.to_string()))?;
-                    local_volume_paths.push(vol_path);
-                }
+            // Claim volumes.
+            for volume_uuid in reserve_volumes {
+                self.volume_manager
+                    .danger_set_volume_vm_usage(volume_uuid, Some(vmm_data_dir.as_path()))?;
             }
+
             // Generate the CHV VMM config using the VM config and the local volumes.
             let vmm_config = self.vm_create_body_from_config(vm_config, local_volume_paths);
+
             // Writes the VMM configuration to a file in order to reuse it for restoring the VM.
             self.write_chv_vmm_config_file(uuid, &vmm_config)?;
         }
@@ -488,23 +513,39 @@ impl Hypervisor for CloudHypervisor {
 
 #[cfg(test)]
 mod test {
-
     use super::*;
 
     use crate::dto::TapNetDevice;
+    use crate::volumes;
 
     fn vm_config() -> VmConfig {
         VmConfig {
             vcpu: 1,
             memory_mb: 4096,
             block_devices: vec![
-                BlockDevice::VolumePath(PathBuf::from("./volumes/vol01")),
-                BlockDevice::VolumePath(PathBuf::from("./volumes/cloud-init.iso")),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap(),
             ],
             network_devices: vec![NetworkDevice::Tap(TapNetDevice {
                 name: "tapvm01".to_string(),
                 netns: None,
             })],
+        }
+    }
+
+    fn vol_manager(root_path: &str) -> VolumeManager {
+        VolumeManager::new(&PathBuf::from(root_path))
+    }
+
+    fn _prepare_mock_volumes(vol_manager: &VolumeManager, uuids: &Vec<Uuid>) {
+        for uuid in uuids {
+            // Create the directory.
+            let dir_path = vol_manager.get_volume_dir_path(uuid);
+            fs::create_dir_all(&dir_path).unwrap();
+
+            // Create a fake volume.
+            let file_path = vol_manager.get_volume_file_path(uuid);
+            let _ = volumes::allocate(&file_path, 1);
         }
     }
 
@@ -514,7 +555,7 @@ mod test {
             runtime_dir: "/run/compute-api/vms".into(),
             ..Default::default()
         };
-        let hv = CloudHypervisor::from_config(&config);
+        let hv = CloudHypervisor::new(&config, vol_manager("/run/compute-api/volumes"));
         assert_eq!(
             hv.vmm_runtime_directory(&Uuid::nil()),
             PathBuf::from(format!("/run/compute-api/vms/{}", Uuid::nil()))
@@ -527,12 +568,17 @@ mod test {
             kernel_firmware: "./hypervisor-fw".into(),
             ..Default::default()
         };
-        let hv = CloudHypervisor::from_config(&hv_config);
 
-        let vm_create_body = r#"{"console":{"mode":"Off"},"cpus":{"boot_vcpus":1,"max_vcpus":1},"disks":[{"path":"./volumes/vol01","readonly":false},{"path":"./volumes/cloud-init.iso","readonly":false}],"memory":{"size":4294967296},"net":[{"tap":"tapvm01"}],"payload":{"cmdline":"console=ttyS0","kernel":"./hypervisor-fw"},"serial":{"mode":"Tty"}}"#;
+        let hv = CloudHypervisor::new(&hv_config, vol_manager("/run/compute-api/volumes"));
+        let disk_paths: Vec<_> = vm_config()
+            .block_devices
+            .iter()
+            .map(|u| hv.volume_manager.get_volume_file_path(u))
+            .collect();
+        let vm_create_body = r#"{"console":{"mode":"Off"},"cpus":{"boot_vcpus":1,"max_vcpus":1},"disks":[{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume","readonly":false},{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000002/volume","readonly":false}],"memory":{"size":4294967296},"net":[{"tap":"tapvm01"}],"payload":{"cmdline":"console=ttyS0","kernel":"./hypervisor-fw"},"serial":{"mode":"Tty"}}"#;
 
         assert_eq!(
-            hv.vm_create_body_from_config(&vm_config(), vec![])
+            hv.vm_create_body_from_config(&vm_config(), disk_paths)
                 .to_string(),
             vm_create_body
         );

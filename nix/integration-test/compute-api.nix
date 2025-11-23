@@ -17,62 +17,83 @@
 
     environment.systemPackages = with pkgs; [
       sshpass
+      tree
     ];
   };
 
   testScript = ''
     import json
-    import os
 
     # CURL command constants
     CURL_BODY = "curl -s"
     CURL_STATUS = "curl -o /dev/null -s -w '%{http_code}'"
     GET = "-X GET -H 'Content-Type: application/json'"
     PUT = "-X PUT -H 'Content-Type: application/json'"
+    POST = "-X POST -H 'Content-Type: application/json'"
     DELETE = "-X DELETE"
 
     # VM specific constants
-    UUID = "00000000-0000-0000-0000-000000000000"
+    VM_UUID = "00000000-0000-0000-0000-000000000000"
+    VM_2_UUID = "00000000-0000-0000-0000-000000000002"
+    VM_3_UUID = "00000000-0000-0000-0000-000000000003"
+    BOOT_VOLUME_UUID = "00000000-1111-0000-0000-000000000000"
+    CLOUDINIT_VOLUME_UUID = "00000000-2222-0000-0000-000000000000"
+    NONEXISTENT_VOLUME_UUID = "00000000-9999-0000-0000-000000000000"
 
-    VMM_LOG_DIR = f"/var/log/compute-api/vms/{UUID}"
-    VMM_TMP_DIR = f"/var/tmp/compute-api/vms/{UUID}"
-    VMM_RUN_DIR = f"/var/run/compute-api/vms/{UUID}"
-    VMM_DATA_DIR = f"/var/lib/compute-api/vms/{UUID}"
+    VMM_LOG_DIR = f"/var/log/compute-api/vms/{VM_UUID}"
+    VMM_TMP_DIR = f"/var/tmp/compute-api/vms/{VM_UUID}"
+    VMM_RUN_DIR = f"/var/run/compute-api/vms/{VM_UUID}"
+    VMM_DATA_DIR = f"/var/lib/compute-api/vms/{VM_UUID}"
 
-    VOLUME_ROOT = f"{VMM_DATA_DIR}/volumes";
+    VOLUME_ROOT = "/var/lib/compute-api/volumes";
+
+    BOOT_VOLUME_CONFIG = {
+      "local_volume": {
+        "remote_image": {
+          "size_mib": 4096,
+          "url": "http://localhost:9999/ubuntu-22.04-server-cloudimg-amd64.raw"
+        }
+      }
+    }
+
+    CLOUDINIT_VOLUME_CONFIG = {
+      "local_volume": {
+        "cloud_init": {
+          "user-data": {
+            "system_info": { "default_user": { "name": "seven" } },
+            "password": "seven",
+            "chpasswd": { "expire": False },
+            "ssh_pwauth": True
+          },
+          "network": {
+            "version": 2,
+            "ethernets": {
+              "id0": {
+                "match": { "name": "enp*" },
+                "addresses": ["192.168.10.42/24"],
+                "gateway4": "192.168.10.1"
+              }
+            }
+          }
+        }
+      }
+    }
 
     VM_CONFIG = {
       "vcpu": 1,
       "memory_mb": 1024,
       "block_devices": [
-        { "local_volume": {
-            "remote_image": {
-              "size_mib": 4096,
-              "url": "http://localhost:9999/ubuntu-22.04-server-cloudimg-amd64.raw"
-            }
-          }
-        },
-        { "local_volume": {
-            "cloud_init": {
-              "user-data": {
-                "system_info": { "default_user": { "name": "seven" } },
-                "password": "seven",
-                "chpasswd": { "expire": False },
-                "ssh_pwauth": True
-              },
-              "network": {
-                "version": 2,
-                "ethernets": {
-                  "id0": {
-                    "match": { "name": "enp*" },
-                    "addresses": ["192.168.10.42/24"],
-                    "gateway4": "192.168.10.1"
-                  }
-                }
-              }
-            }
-          }
-        }
+        f"{BOOT_VOLUME_UUID}",
+        f"{CLOUDINIT_VOLUME_UUID}",
+      ],
+      "network_devices": [ { "tap": { "name": "tap01" } } ]
+    }
+
+    VM_CONFIG_2 = {
+      "vcpu": 1,
+      "memory_mb": 1024,
+      "block_devices": [
+        f"{NONEXISTENT_VOLUME_UUID}",
       ],
       "network_devices": [ { "tap": { "name": "tap01" } } ]
     }
@@ -91,62 +112,112 @@
     computeApi.wait_for_open_port(4242) # ComputeAPI.
     computeApi.wait_for_open_port(9999) # ImageRegistry.
 
-    prepare_tap_interface()
+    print("No volume exists")
+    vols = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes"))
+    assert vols == []
 
-    # Check that no VMs exist.
+    print("GET on non-existing volume results in 404")
+    status = computeApi.succeed(f"{CURL_STATUS} {GET} http://localhost:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}")
+    assert status == '404'
+
+    print("Create boot volume")
+    status = computeApi.succeed(f"{CURL_STATUS} {POST} http://localhost:4242/compute/v1/volumes?uuid={BOOT_VOLUME_UUID} -d '{json.dumps(BOOT_VOLUME_CONFIG)}'")
+    assert status == '200'
+
+    print("Create cloud-init volume")
+    status = computeApi.succeed(f"{CURL_STATUS} {POST} http://localhost:4242/compute/v1/volumes?uuid={CLOUDINIT_VOLUME_UUID} -d '{json.dumps(CLOUDINIT_VOLUME_CONFIG)}'")
+    assert status == '200'
+
+    print("Updating existing volumes must fail")
+    status = computeApi.succeed(f"{CURL_STATUS} {POST} http://localhost:4242/compute/v1/volumes?uuid={CLOUDINIT_VOLUME_UUID} -d '{json.dumps(CLOUDINIT_VOLUME_CONFIG)}'")
+    assert int(status) == 403
+
+    print("Two volumes exist")
+    vols = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes"))
+    assert len(vols) == 2
+
+    print("Check boot volume")
+    status = computeApi.succeed(f"{CURL_STATUS} http://127.0.0.1:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}")
+    assert status == '200'
+
+    print("Check cloud init volume")
+    status = computeApi.succeed(f"{CURL_STATUS} http://127.0.0.1:4242/compute/v1/volumes/{CLOUDINIT_VOLUME_UUID}")
+    assert status == '200'
+
+    print("Volume files were created")
+    computeApi.succeed(f"ls {VOLUME_ROOT}/{BOOT_VOLUME_UUID}/volume")
+    computeApi.succeed(f"ls {VOLUME_ROOT}/{CLOUDINIT_VOLUME_UUID}/volume")
+
+    print("No VM exists")
     vms = json.loads(
       computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms")
     )
     assert vms == []
 
-    # Create a new VM.
+    print("Create a new VM")
     status = computeApi.succeed(
-      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{UUID} -d '{json.dumps(VM_CONFIG)}'"
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID} -d '{json.dumps(VM_CONFIG)}'"
     )
     assert status == '200'
 
-    # Check if the new VM is in the list of all VMs.
+    print("Volumes must be assigned to the VM")
+    vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}"))
+    assert vol['status']['vm_usage']['used_by_vm'] == f"{VM_UUID}"
+    vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{CLOUDINIT_VOLUME_UUID}"))
+    assert vol['status']['vm_usage']['used_by_vm'] == f"{VM_UUID}"
+
+    print("The new VM is in the list of all VMs")
     vms = json.loads(
       computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms")
     )
-    assert vms == [UUID]
+    assert vms == [VM_UUID]
 
-    # Query the created VM object to validate the object.
+    print("Query the created VM object to validate the object")
     vm = json.loads(
-      computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{UUID}")
+      computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}")
     )
     # Check if the VM status ist stopped right after creation.
     assert vm['status'] == 'stopped'
 
-    # Check if the volume files are created.
-    volume_dirs = computeApi.succeed(f"ls {VOLUME_ROOT}").split()
-    assert len(volume_dirs) == 2
-    for vol in [ (os.path.join(VOLUME_ROOT, vol, "volume")) for vol in volume_dirs ]:
-      computeApi.succeed(f"ls {vol}")
-
-    # Start the VM.
+    print("Creating another VM with the same volumes fails (because volumes are busy)")
     status = computeApi.succeed(
-      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{UUID}/start"
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_2_UUID} -d '{json.dumps(VM_CONFIG)}'"
+    )
+    assert int(status) > 200
+
+    print("Cannot create a VM with non-existent volumes")
+    status = computeApi.succeed(
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_3_UUID} -d '{json.dumps(VM_CONFIG_2)}'"
+    )
+    assert int(status) > 200
+
+    print("Start the VM")
+    status = computeApi.succeed(
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/start"
     )
     assert status == '200'
 
-    # Check if the PID/Socket file exists.
+    print("Check if the PID/Socket file exists")
     pid_files = computeApi.succeed(f"cd {VMM_RUN_DIR} && ls .").split()
     assert len(pid_files) == 1
 
-    # Check if the particle_vmm process is running.
+    print("Main folder structure")
+    output = computeApi.succeed("tree -L 10 /var/lib/compute-api/")
+    print(output)
+
+    print("Check if the particle_vmm process is running")
     pid = pid_files[0].split('.')[0]
     computeApi.succeed(f"kill -0 {pid}")
 
-    # Try to ping the VM.
+    print("Try to ping the VM")
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
 
-    # Try to access the VM via SSH.
+    print("Try to access the VM via SSH")
     computeApi.wait_until_succeeds(
       "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
     )
 
-    # Reboot the VM to check if the Guest-VM can be started again.
+    print("Reboot the VM to check if the Guest-VM can be started again")
     computeApi.reboot()
 
     computeApi.wait_for_unit("multi-user.target")
@@ -155,7 +226,7 @@
 
     # Start the VM.
     status = computeApi.succeed(
-      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{UUID}/start"
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/start"
     )
     assert status == '200'
 
@@ -164,25 +235,25 @@
       "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
     )
 
-    # Stop the VM.
+    print("Stop the VM")
     status = computeApi.succeed(
-      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{UUID}/stop"
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/stop"
     )
     assert status == '200'
 
-    # Delete the VM.
+    print("Delete the VM")
     status = computeApi.succeed(
-      f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/vms/{UUID}"
+      f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/vms/{VM_UUID}"
     )
     assert status == '200'
 
-    # Check that no VMs exist.
+    print("Check that no VM exists")
     vms = json.loads(
       computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms")
     )
     assert vms == []
 
-    # Check that the VM can no longer be pinged.
+    print("Check that the VM can no longer be pinged")
     computeApi.fail("ping -c 1 192.168.10.42")
 
     # Check if the VMM process is not runnung anymore.
@@ -192,10 +263,30 @@
     # the process as for particle_vmm
     #computeApi.fail(f"kill -0 {pid}")
 
-    # Check if all VM releated files and directories are removed.
+    print("Check if all VM releated files and directories are removed")
     computeApi.fail(f"ls {VMM_LOG_DIR}")
     computeApi.fail(f"ls {VMM_RUN_DIR}")
     computeApi.fail(f"ls {VMM_DATA_DIR}")
     computeApi.fail(f"ls {VMM_TMP_DIR}")
+
+    print("Volumes must be non-assigned")
+    vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}"))
+    assert vol['status']['vm_usage'] == "not_associated"
+    vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{CLOUDINIT_VOLUME_UUID}"))
+    assert vol['status']['vm_usage'] == "not_associated"
+
+    print("Delete the volumes")
+    status = computeApi.succeed(f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}")
+    assert status == '200'
+    status = computeApi.succeed(f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/volumes/{CLOUDINIT_VOLUME_UUID}")
+    assert status == '200'
+
+    print("No volume exists anymore")
+    vols = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes"))
+    assert vols == []
+
+    print("The volumes files are gone")
+    computeApi.fail(f"ls {VOLUME_ROOT}/{BOOT_VOLUME_UUID}")
+    computeApi.fail(f"ls {VOLUME_ROOT}/{CLOUDINIT_VOLUME_UUID}")
   '';
 }
