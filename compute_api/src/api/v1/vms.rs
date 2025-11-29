@@ -23,7 +23,17 @@ type Result<T> = std::result::Result<T, HypervisorError>;
 
 impl IntoResponse for HypervisorError {
     fn into_response(self) -> Response {
-        (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response()
+        use HypervisorError::*;
+        match self {
+            BadInputs(_) => (StatusCode::BAD_REQUEST, self.to_string()).into_response(),
+            VmNotFound => (StatusCode::NOT_FOUND, self.to_string()).into_response(),
+            Application(_) | Parsing(_) | Vmm(_) | Io(_) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response()
+            }
+            InsufficientResources(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, self.to_string()).into_response()
+            }
+        }
     }
 }
 
@@ -60,10 +70,7 @@ fn docs_vm(op: TransformPathItem) -> TransformPathItem {
 /// Returns a JSON list of all created [Vm]s.
 async fn get_vms(State(hv): State<HypervisorState>) -> Result<Json<Vec<Uuid>>> {
     debug!("GET /vms");
-    match hv.vm_list().await {
-        Ok(vms) => Ok(Json(vms)),
-        Err(_err) => Err(HypervisorError("Internal Server Error.".to_string())),
-    }
+    hv.vm_list().await.map(Json)
 }
 
 #[cfg(feature = "openapi")]

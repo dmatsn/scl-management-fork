@@ -154,6 +154,24 @@
     )
     assert vms == []
 
+    print("GET on non-existing VM results in 404")
+    status = computeApi.succeed(f"{CURL_STATUS} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}")
+    assert status == '404'
+
+    print("START on non-existing VM results in 404")
+    status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}/start")
+    assert status == '404'
+
+    print("STOP on non-existing VM results in 404")
+    status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}/stop")
+    assert status == '404'
+
+    print("DELETE on non-existing VM results in 404")
+    status = computeApi.succeed(f"{CURL_STATUS} {DELETE} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}")
+    assert status == '404'
+
+    prepare_tap_interface()
+
     print("Create a new VM")
     status = computeApi.succeed(
       f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID} -d '{json.dumps(VM_CONFIG)}'"
@@ -183,13 +201,13 @@
     status = computeApi.succeed(
       f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_2_UUID} -d '{json.dumps(VM_CONFIG)}'"
     )
-    assert int(status) > 200
+    assert int(status) == 400
 
     print("Cannot create a VM with non-existent volumes")
     status = computeApi.succeed(
       f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_3_UUID} -d '{json.dumps(VM_CONFIG_2)}'"
     )
-    assert int(status) > 200
+    assert int(status) == 400
 
     print("Start the VM")
     status = computeApi.succeed(

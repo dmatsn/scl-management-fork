@@ -52,9 +52,11 @@ pub fn spawn_detached_process(
     // Check whether the network namespace exists, if not return.
     if let Some(netns) = netns {
         if !ip_netns::netns_exists(run_command, netns)
-            .map_err(|e| HypervisorError(e.to_string()))?
+            .map_err(|e| HypervisorError::Io(e.to_string()))?
         {
-            return Err(HypervisorError(format!("netns {netns} not exist.")));
+            return Err(HypervisorError::Application(format!(
+                "Can't spawn process: netns {netns} does not exist."
+            )));
         }
     }
 
@@ -74,16 +76,16 @@ pub fn spawn_detached_process(
 
     // Creating the directory for the log files.
     create_dir_all(log_dir)
-        .map_err(|e| HypervisorError(format!("Failed to create log directory: {}", e)))?;
+        .map_err(|e| HypervisorError::Io(format!("Failed to create log directory: {}", e)))?;
 
     // Creating the files where stdout and stderr are written.
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_else(|e| e.duration());
     let stdout_file = File::create(format!("{}/stdout_{}.log", &log_dir, &now.as_millis()))
-        .map_err(|e| HypervisorError(format!("Failed to create stdout log file: {}", e)))?;
+        .map_err(|e| HypervisorError::Io(format!("Failed to create stdout log file: {}", e)))?;
     let stderr_file = File::create(format!("{}/stderr_{}.log", &log_dir, &now.as_millis()))
-        .map_err(|e| HypervisorError(format!("Failed to create stderr log file: {}", e)))?;
+        .map_err(|e| HypervisorError::Io(format!("Failed to create stderr log file: {}", e)))?;
 
     // Redirect I/O to write the output of the command to log files.
     command
@@ -96,7 +98,7 @@ pub fn spawn_detached_process(
         use std::io::{Error, ErrorKind};
         use std::os::unix::process::CommandExt;
         command
-            // Call `setsid()` to decouple the VMM process from the partent.
+            // Call `setsid()` to decouple the VMM process from the parent.
             .pre_exec(|| {
                 if libc::setsid() != -1 {
                     Ok(())
@@ -107,7 +109,7 @@ pub fn spawn_detached_process(
             })
     } // End unsafe.
     .spawn()
-    .map_err(|e| HypervisorError(format!("Failed to execute particle_vmm: {}", e)))
+    .map_err(|e| HypervisorError::Io(format!("Failed to execute particle_vmm: {}", e)))
 }
 
 /// Attempts to kill the process with the specified PID by sending SIGTERM via the external `kill`
@@ -119,7 +121,7 @@ pub fn kill_with_timeout(pid: i32, timeout_s: i64) -> Result<()> {
     let mut sigterm_child = Command::new("kill")
         .args(["-15", &pid.to_string()])
         .spawn()
-        .map_err(|e| HypervisorError(format!("Failed to execute `kill -15 $PID`: {}", e)))?;
+        .map_err(|e| HypervisorError::Io(format!("Failed to execute `kill -15 $PID`: {}", e)))?;
 
     // Try to wait for the SIGTERM child.
     let mut retry_cnt = timeout_s;
@@ -145,7 +147,7 @@ pub fn kill_with_timeout(pid: i32, timeout_s: i64) -> Result<()> {
         Command::new("kill")
             .args(["-9", &pid.to_string()])
             .spawn()
-            .map_err(|e| HypervisorError(format!("Failed to execute `kill -9 $PID`: {}", e)))?;
+            .map_err(|e| HypervisorError::Io(format!("Failed to execute `kill -9 $PID`: {}", e)))?;
     }
 
     // Someone needs to call `waitpid` on the child process to prevent zombie processes.
