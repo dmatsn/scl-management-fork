@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 let
   sources = import ./nix/sources.nix;
   pkgs = import sources.nixpkgs {

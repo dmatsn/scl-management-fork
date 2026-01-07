@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use crate::api_objects::{
     Error, MetaData, Node, Resources, Result, SclName, SclObject, SeparationContext,
     TransitionError, Url, Volume,

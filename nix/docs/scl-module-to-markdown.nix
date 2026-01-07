@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Helper to generate the markdown documentation for a given NixOS module.
 { pkgs, lib, nixosOptionsDoc, system, groupFilter ? "scl", filter, modules }:
 let

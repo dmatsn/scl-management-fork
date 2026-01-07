@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # The resulting provider can be used with terraform via `terraform init -plugin-dir ${out}`.
 
 { buildGoModule, hostPlatform, lib }:

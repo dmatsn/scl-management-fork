@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use scl_lib::api_objects::{FinalizerId, Url, Volume, VolumeStatus};
 use scl_lib::client::{async_trait, SclClient, SclRequest};
 use scl_lib::controller_utils::{ControllerBasicError, SclObjectController};

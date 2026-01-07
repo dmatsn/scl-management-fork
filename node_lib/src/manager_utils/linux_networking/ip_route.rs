@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use std::net::Ipv4Addr;
 
 use crate::manager_utils::linux_networking::new_ip_command;

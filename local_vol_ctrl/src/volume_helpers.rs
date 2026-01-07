@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 //! Convenience functions for volume objects.
 //!
 //! Helper functions to query and manipulate volume objects that are specific

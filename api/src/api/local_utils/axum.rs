@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 //! Defines [`crate::register_scl_route`] which should be used to register
 //! axum handlers and aide documentation.
 

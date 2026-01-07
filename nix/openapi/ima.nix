@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Produces an OpenAPI specification file that describes the interface
 # of the Infrastructure Management API (realized by configuring an OpenAPI
 # Proxy instance with this file). The document is produced by filtering

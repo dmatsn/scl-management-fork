@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 /// Represents the available HTTP methods supported by the endpoint.
 #[derive(Debug, Clone)]
 pub enum HttpMethod {

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Checks if there are embedded images in markdown files with a local
 # origin that use a different image format than SVG.
 

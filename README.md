@@ -22,4 +22,4 @@ nix-shell -p python3 --run 'python3 -m http.server --directory result-docs-rende
 
 The SCL and OpenAPI Proxy code is provided under:
 
-    SPDX-License-Identifier: GPL-2.0-only
+    SPDX-License-Identifier: EUPL-1.2

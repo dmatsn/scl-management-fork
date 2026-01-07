@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Provides the OpenAPI specification of the Compute API.
 { scl-debug, pkgs }:
 
