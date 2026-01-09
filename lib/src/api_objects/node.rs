@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use crate::api_objects::{Error, MetaData, Result, SclName, SclObject, TransitionError, Url};
 use serde::{Deserialize, Serialize};
 

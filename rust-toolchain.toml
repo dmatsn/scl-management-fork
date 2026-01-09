@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # This file is only active if you use Rustup on your machine. Additionally, Nix will pick its Rust
 # toolchain from here.
 #

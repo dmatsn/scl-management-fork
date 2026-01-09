@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use log::info;
 
 use crate::manager_utils::linux_networking::{ip_link, new_ip_command, NETWORK_NS_PREFIX};

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Provides systemd service for vm-image-registry (listening on
 # port 9999).
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # This file represent the default entry point for local development. It injects
 # pinned dependencies into `./nix/outputs.nix` and adds some other attributes
 # intended only for local development and CI.

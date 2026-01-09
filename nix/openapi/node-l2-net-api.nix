@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Provides the OpenAPI specification of the Node L2 Network API.
 { scl-debug, pkgs }:
 

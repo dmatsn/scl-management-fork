@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 /// Registers endpoints and their corresponding OpenAPI documentation
 /// handlers on a given route of a given router.
 ///

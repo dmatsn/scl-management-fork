@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use async_trait::async_trait;
 use etcd_client::{Compare, CompareOp, GetOptions, TxnOp};
 use serde_json::json as to_json;

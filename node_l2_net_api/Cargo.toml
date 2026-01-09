@@ -1,6 +1,7 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 [package]
 name = "node-l2-net-api"
+license = "EUPL-1.2"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

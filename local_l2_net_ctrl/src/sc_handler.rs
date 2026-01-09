@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use log::{error, info};
 
 use node_lib::client::node_l2_net_api::NodeL2NetApi;

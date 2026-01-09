@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Provides a python based HTTP server serving local files
 # as well as a cirros RAW VM image. Attempts to listen on
 # port 9999.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use async_trait::async_trait;
 
 use api_client::simple_api_full_command_and_response as simple_api_command;

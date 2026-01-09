@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 /// General error type for the HTTP client of Node API services.
 #[derive(Debug)]
 pub enum ClientError {

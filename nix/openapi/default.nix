@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: EUPL-1.2
 # Provides OpenAPI specifications of various services of the SCL.
 # Attributes directly point to JSON files of the respective sevice.
 

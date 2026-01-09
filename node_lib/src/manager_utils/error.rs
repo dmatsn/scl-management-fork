@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 #[derive(Debug)]
 pub enum NodeManagerError {
     /// Indicates that an error occurred while running a child process

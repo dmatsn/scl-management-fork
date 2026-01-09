@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 //! Extend `Volume` Objects with convenience methods for implementing the storage controller.
 use scl_lib::api_objects::{FinalizerId, Volume};
 

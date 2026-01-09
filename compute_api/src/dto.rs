@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;

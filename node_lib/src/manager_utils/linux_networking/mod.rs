@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 pub mod ip_address;
 pub mod ip_link;
 pub mod ip_netns;

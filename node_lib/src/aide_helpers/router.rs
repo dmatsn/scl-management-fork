@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 //! Provides the type alias [`RouterType`] that compiles down to either
 //! `axum::routing::Router`, or `aide::axum::ApiRouter` when the feature
 //! flag `openapi` is enabled.

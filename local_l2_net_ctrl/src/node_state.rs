@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: EUPL-1.2
 use node_lib::{
     api_objects::net_l2::dto::NetNamespaceState,
     client::{node_l2_net_api::NodeL2NetApi, NodeClient},
