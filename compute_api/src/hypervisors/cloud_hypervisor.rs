@@ -420,6 +420,18 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        if vm_config.block_devices.is_empty() {
+            return Err(HypervisorError::BadInputs(
+                "VM needs at least 1 volume".to_string(),
+            ));
+        }
+
+        if vm_config.network_devices.is_empty() {
+            return Err(HypervisorError::BadInputs(
+                "VM needs at least 1 network device".to_string(),
+            ));
+        }
+
         // Check requested volumes, prepare reservation and absolute paths.
         let binding = self.volume_manager.danger_get_fs_lock();
         let io_lock = binding.lock();
