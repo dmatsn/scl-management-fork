@@ -71,6 +71,10 @@ async fn create_vlan(
     let has_net_ns = ip_netns::get_net_ns_names(run_command)?.contains(&net_ns_name);
     if !has_net_ns {
         ip_netns::create_network_namespace_and_enable_lo(run_command, &net_ns_name)?;
+    }
+
+    let has_bridge = ip_link::get_bridge_names(run_command, &net_ns_name)?.contains(&bridge_name);
+    if !has_bridge {
         ip_link::create_bridge(run_command, &bridge_name, Some(&net_ns_name))?;
         ip_link::enable_network_device(run_command, &bridge_name, Some(&net_ns_name))?;
 
@@ -90,7 +94,7 @@ async fn create_vlan(
         }
     } else {
         let error_msg = format!(
-            "The network namespace \"{net_ns_name}\" already exists for VLAN {}.",
+            "The bride \"{bridge_name}\" in the network namespace \"{net_ns_name}\" already exists for VLAN {}.",
             vlan_tag.0
         );
         return Err(ErrorResponse::conflict(&error_msg));
@@ -206,12 +210,6 @@ async fn create_tap_device(
 
     if !has_tap {
         ip_link::create_tap_device(run_command, &net_ns_name, &params.tap_name)?;
-    } else {
-        let error_msg = format!(
-            "The tap device \"{}\" already exists for VLAN {}.",
-            params.tap_name, &vlan_tag
-        );
-        return Err(ErrorResponse::conflict(&error_msg));
     }
 
     let has_default_bridge =

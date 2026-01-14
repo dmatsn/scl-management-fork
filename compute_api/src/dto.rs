@@ -38,6 +38,21 @@ pub struct VmConfig {
     pub block_devices: Vec<Uuid>,
     #[serde(default)]
     pub network_devices: Vec<NetworkDevice>,
+    /// The desired state of the VM.
+    pub target_state: TargetVmStatus,
+}
+
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", aide(output))]
+#[serde(rename_all = "snake_case")]
+pub enum TargetVmStatus {
+    #[default]
+    /// The VM should be running.
+    Running,
+
+    /// The VM should be stopped.
+    Stopped,
 }
 
 /// Volume of the ComputeAPI.

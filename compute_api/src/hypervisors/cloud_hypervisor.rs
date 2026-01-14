@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
-use async_trait::async_trait;
-
 use api_client::simple_api_full_command_and_response as simple_api_command;
+use async_trait::async_trait;
 use log::{error, info, warn};
-
+use node_lib::manager_utils::{linux_networking::ip_netns, run_command};
 use scl_lib::LogError;
-
 use serde::{Deserialize, Serialize};
-
 use serde_json::{json, Value};
-
 use std::fs;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-
 use uuid::Uuid;
 
-use crate::dto::{NetworkDevice, Vm, VmConfig, VmStatus};
+use crate::dto::{NetworkDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
 use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
@@ -383,8 +378,31 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_start(&self, uuid: &Uuid) -> Result<()> {
-        // Start the VMM process
-        self.vmm_start(uuid, &self.read_vm_config_file(uuid)?)?;
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Running {
+            vm_config.target_state = TargetVmStatus::Running;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already running.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Running {
+            return Ok(());
+        }
+
+        // Make sure the network namespace exists.
+        for net_dev in &vm_config.network_devices {
+            if let NetworkDevice::Tap(TapNetDevice {
+                name: _,
+                netns: Some(netns),
+            }) = net_dev
+            {
+                let _ = ip_netns::create_network_namespace_and_enable_lo(run_command, netns);
+            }
+        }
+
+        // Start the VMM process.
+        self.vmm_start(uuid, &vm_config)?;
 
         let mut socket = self.vmm_connect(uuid)?;
 
@@ -395,7 +413,7 @@ impl Hypervisor for CloudHypervisor {
             info!("PUT: vm.create({}) => {:?}", vmm_config, resp);
         }
 
-        // Start the VM
+        // Start the VM.
         let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None)?;
         info!("PUT: vm.boot() => {:?}", resp);
         Ok(())
@@ -404,7 +422,7 @@ impl Hypervisor for CloudHypervisor {
     async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
         // Check requested volumes, prepare reservation and absolute paths.
         let binding = self.volume_manager.danger_get_fs_lock();
-        let _io_lock = binding.lock();
+        let io_lock = binding.lock();
         let mut local_volume_paths = Vec::new();
         let mut reserve_volumes = Vec::new();
         for volume_uuid in &vm_config.block_devices {
@@ -470,6 +488,12 @@ impl Hypervisor for CloudHypervisor {
             self.write_chv_vmm_config_file(uuid, &vmm_config)?;
         }
 
+        // Start the VM if desired.
+        drop(io_lock); // Release the lock so vm_start is able to lock.
+        if let TargetVmStatus::Running = vm_config.target_state {
+            self.vm_start(uuid).await?;
+        }
+
         Ok(())
     }
 
@@ -517,7 +541,18 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_stop(&self, uuid: &Uuid) -> Result<()> {
-        let _ = self.read_vm_config_file(uuid)?;
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Stopped {
+            vm_config.target_state = TargetVmStatus::Stopped;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already stopped.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Stopped {
+            return Ok(());
+        }
+
         let mut socket = self.vmm_connect(uuid)?;
         let resp = simple_api_command(&mut socket, "PUT", "vm.shutdown", None)?;
         info!("PUT: vm.shutdown() => {:?}", resp);
@@ -544,6 +579,7 @@ mod test {
                 name: "tapvm01".to_string(),
                 netns: None,
             })],
+            target_state: TargetVmStatus::Running,
         }
     }
 

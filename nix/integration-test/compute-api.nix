@@ -86,7 +86,8 @@
         f"{BOOT_VOLUME_UUID}",
         f"{CLOUDINIT_VOLUME_UUID}",
       ],
-      "network_devices": [ { "tap": { "name": "tap01" } } ]
+      "network_devices": [ { "tap": { "name": "tap01" } } ],
+      "target_state": "running"
     }
 
     VM_CONFIG_2 = {
@@ -95,11 +96,12 @@
       "block_devices": [
         f"{NONEXISTENT_VOLUME_UUID}",
       ],
-      "network_devices": [ { "tap": { "name": "tap01" } } ]
+      "network_devices": [ { "tap": { "name": "tap01" } } ],
+      "target_state": "running"
     }
 
     def prepare_tap_interface():
-        computeApi.succeed("ip tuntap add tap01 mode tap")
+        computeApi.execute("ip tuntap add tap01 mode tap")
         computeApi.succeed("ip link set tap01 up")
         computeApi.succeed("ip addr add 192.168.10.1/24 dev tap01")
         # Check if the TAP device is up and has a IP address
@@ -194,8 +196,8 @@
     vm = json.loads(
       computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}")
     )
-    # Check if the VM status ist stopped right after creation.
-    assert vm['status'] == 'stopped'
+    # Check if the VM status is running right after creation.
+    assert vm['status'] == 'running'
 
     print("Creating another VM with the same volumes fails (because volumes are busy)")
     status = computeApi.succeed(
@@ -209,7 +211,7 @@
     )
     assert int(status) == 400
 
-    print("Start the VM")
+    print("Starting the running VM works")
     status = computeApi.succeed(
       f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/start"
     )
@@ -235,29 +237,29 @@
       "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
     )
 
-    print("Reboot the VM to check if the Guest-VM can be started again")
+    print("Reboot the VM and check if the Guest-VM gets started again")
     computeApi.reboot()
 
     computeApi.wait_for_unit("multi-user.target")
     computeApi.wait_for_open_port(4242) # ComputeAPI.
     prepare_tap_interface()
 
-    # Start the VM.
-    status = computeApi.succeed(
-      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/start"
-    )
-    assert status == '200'
+    print("The VM status is still running even though the Node was restarted")
+    vm = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}"))
+    assert vm['status'] == 'running'
 
-    # Try to access the VM via SSH.
+    print("Access the VM via SSH")
     computeApi.wait_until_succeeds(
       "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
     )
 
-    print("Stop the VM")
+    print("Stop the VM and validate its status")
     status = computeApi.succeed(
       f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/stop"
     )
     assert status == '200'
+    vm = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}"))
+    assert vm['status'] == 'stopped'
 
     print("Delete the VM")
     status = computeApi.succeed(

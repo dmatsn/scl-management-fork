@@ -78,6 +78,11 @@ impl ComputeApiConfig {
             netns: Some(derive_net_ns_name(sc)),
         })];
 
+        let vm_state = match vm.spec.target_state {
+            TargetVmStatus::Running => compute_api::TargetVmStatus::Running,
+            _ => compute_api::TargetVmStatus::Stopped,
+        };
+
         Ok(ComputeApiConfig {
             volume_configs: volumes,
             vm_config: (
@@ -85,6 +90,7 @@ impl ComputeApiConfig {
                 compute_api::VmConfig {
                     vcpu: vm.spec.resources.vcpu as u32,
                     memory_mb: vm.spec.resources.ram_mib,
+                    target_state: vm_state,
                     block_devices,
                     network_devices,
                 },
@@ -298,17 +304,10 @@ impl<'a> VmHandler<'a> {
             // Perform actions based on the difference between the actual ComputeAPI status and the SCLAPI target status.
             use compute_api::VmStatus::*;
             match (vm_status, &vm.spec.target_state) {
-                (None, TargetVmStatus::Stopped) => {
-                    debug!("Non-existent -> Stopped : CREATE.");
+                (None, _) => {
+                    debug!("VM does not exist -> CREATE.");
                     capi.create_vm_with_uuid(node_url, &uuid, &vm_config.1)
                         .await?
-                }
-                // Non-existent -> Running : CREATE & START.
-                (None, TargetVmStatus::Running) => {
-                    debug!("Non-existent -> Running : CREATE & START.");
-                    capi.create_vm_with_uuid(node_url, &uuid, &vm_config.1)
-                        .await?;
-                    capi.start_vm(node_url, &uuid).await?
                 }
                 (Some(Stopped), TargetVmStatus::Running) => {
                     debug!("Stopped -> Running : START.");
