@@ -78,34 +78,42 @@ impl CloudHypervisor {
         PathBuf::from(&self.data_dir).join(uuid.to_string())
     }
 
-    /// Returns the [PathBuf] of the VMM socket file.
+    /// Returns the [`PathBuf`] of the VMM socket file.
     ///
     /// It is assumed that there is exactly one socket file in the corresponding directory. If
     /// there are several, the first one is returned.
-    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<PathBuf> {
-        for entry in (fs::read_dir(self.vmm_runtime_directory(uuid))
-            .map_err(|e| HypervisorError::Io(e.to_string()))?)
-        .flatten()
-        {
-            if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
-                return Ok(entry.path());
+    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<Option<PathBuf>> {
+        let dir = self.vmm_runtime_directory(uuid);
+        if dir.exists() {
+            for entry in
+                (fs::read_dir(dir).map_err(|e| HypervisorError::Io(e.to_string()))?).flatten()
+            {
+                if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
+                    return Ok(Some(entry.path()));
+                }
             }
         }
-        Err(HypervisorError::Io(
-            "Socket file does not exist.".to_string(),
-        ))
+
+        // Directory does not exist or is empty.
+        Ok(None)
     }
 
     /// Returns the process identifier of the VMM process.
-    fn vmm_pid(&self, uuid: &Uuid) -> Result<i32> {
+    fn vmm_pid(&self, uuid: &Uuid) -> Result<Option<i32>> {
         self.vmm_socket_path(uuid)?
-            .file_stem()
-            .ok_or_else(|| HypervisorError::Io("Invalid PID file name.".to_string()))?
-            .to_string_lossy()
-            .parse()
-            .map_err(|e| {
-                HypervisorError::Parsing(format!("Failed to parse PID string into i32: {}", e))
+            .map(|path| {
+                path.file_stem()
+                    .ok_or_else(|| HypervisorError::Io("Invalid PID file name.".to_string()))?
+                    .to_string_lossy()
+                    .parse::<i32>()
+                    .map_err(|e| {
+                        HypervisorError::Parsing(format!(
+                            "Failed to parse PID string into i32: {}",
+                            e
+                        ))
+                    })
             })
+            .transpose()
     }
 
     /// Returns the directory path where the logs for a VM are located.
@@ -113,9 +121,12 @@ impl CloudHypervisor {
         PathBuf::from(&self.log_dir).join(uuid.to_string())
     }
 
-    /// Try to connect to the UNIX socket of the VM and  returns a [UnixStream].
+    /// Try to connect to the UNIX socket of the VM and return a [`UnixStream`].
     fn vmm_connect(&self, uuid: &Uuid) -> Result<UnixStream> {
-        UnixStream::connect(self.vmm_socket_path(uuid)?)
+        let path = self
+            .vmm_socket_path(uuid)?
+            .ok_or(HypervisorError::Io("Socket file does not exist".into()))?;
+        UnixStream::connect(path)
             .map_err(|e| HypervisorError::Io(format!("Failed to connect to socket: {}.", e)))
     }
 
@@ -311,22 +322,23 @@ impl CloudHypervisor {
     /// Stop the Cloud Hypervisor process.
     fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
         let socket_dir = &self.vmm_runtime_directory(uuid);
-
-        match self.vmm_connect(uuid) {
-            // Connection established. Send shutdown request
-            Ok(mut socket) => {
-                let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
-                info!("PUT: vmm.shutdown() => {:?}", resp);
-                // If the VMM returns a error kill the process by sending a signal
-                if resp.log_err().is_err() {
-                    let _ = kill_with_timeout(self.vmm_pid(uuid)?, 1).log_err();
+        if let Some(pid) = self.vmm_pid(uuid)? {
+            match self.vmm_connect(uuid) {
+                // Connection established. Send shutdown request
+                Ok(mut socket) => {
+                    let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
+                    info!("PUT: vmm.shutdown() => {:?}", resp);
+                    // If the VMM returns a error kill the process by sending a signal
+                    if resp.log_err().is_err() {
+                        let _ = kill_with_timeout(pid, 1).log_err();
+                    }
                 }
-            }
-            // Failed to connect to the VMM. Kill the process by sending a signal
-            Err(e) => {
-                error!("Failed to connect to the Hypervisor: {}", e);
-                // Log error but do not return, so that in any case the directory is deleted.
-                let _ = kill_with_timeout(self.vmm_pid(uuid)?, 1).log_err();
+                // Failed to connect to the VMM. Kill the process by sending a signal
+                Err(e) => {
+                    error!("Failed to connect to the Hypervisor: {}", e);
+                    // Log error but do not return, so that in any case the directory is deleted.
+                    let _ = kill_with_timeout(pid, 1).log_err();
+                }
             }
         }
 
@@ -511,9 +523,10 @@ impl Hypervisor for CloudHypervisor {
 
     async fn vm_delete(&self, uuid: &Uuid) -> Result<()> {
         let _ = self.read_vm_config_file(uuid)?;
-        let mut socket = self.vmm_connect(uuid)?;
-        let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
-        info!("PUT: vm.delete() => {:?}", resp);
+        if let Ok(mut socket) = self.vmm_connect(uuid) {
+            let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
+            info!("PUT: vm.delete() => {:?}", resp);
+        }
         self.vmm_stop(uuid)?;
         Ok(())
     }

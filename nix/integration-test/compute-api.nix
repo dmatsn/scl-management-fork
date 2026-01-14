@@ -100,6 +100,17 @@
       "target_state": "running"
     }
 
+    VM_CONFIG_3 = {
+      "vcpu": 1,
+      "memory_mb": 1024,
+      "block_devices": [
+        f"{BOOT_VOLUME_UUID}",
+        f"{CLOUDINIT_VOLUME_UUID}",
+      ],
+      "network_devices": [ { "tap": { "name": "tap01" } } ],
+      "target_state": "stopped"
+    }
+
     def prepare_tap_interface():
         computeApi.execute("ip tuntap add tap01 mode tap")
         computeApi.succeed("ip link set tap01 up")
@@ -294,6 +305,16 @@
     assert vol['status']['vm_usage'] == "not_associated"
     vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{CLOUDINIT_VOLUME_UUID}"))
     assert vol['status']['vm_usage'] == "not_associated"
+
+    print("Create a new VM with target state stopped and delete it immediately.")
+    status = computeApi.succeed(
+      f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID} -d '{json.dumps(VM_CONFIG_3)}'"
+    )
+    assert status == '200'
+    status = computeApi.succeed(
+      f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/vms/{VM_UUID}"
+    )
+    assert status == '200'
 
     print("Delete the volumes")
     status = computeApi.succeed(f"{CURL_STATUS} {DELETE} http://localhost:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}")
