@@ -57,6 +57,7 @@ in
 
     systemd.services.node-l2-net-api = {
       description = "the Node's L2 network management API.";
+      after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig.Restart = "always";
       environment = {

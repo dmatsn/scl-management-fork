@@ -43,6 +43,7 @@ in
 
     systemd.services.compute-api = {
       description = "Compute API";
+      after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
       environment = {
         COMPUTE_API_ADDRESS = cfg.ip;
