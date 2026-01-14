@@ -29,6 +29,7 @@ All configuration keys (see table below) must be uppercased and prefixed with `C
 ## Compile-time feature flags
 
 - With `default` features, the service behaves as documented above.
+- With the `json-schema` feature, [`schemars::JsonSchema`](https://docs.rs/schemars/latest/schemars/trait.JsonSchema.html) will be derived for all Rust types that are exposed in the API (see [`src/dto.rs`](src/dto.rs)).
 - With the feature `openapi` enabled, it is possible export the OpenAPI
   Specification of the service into a local `openapi.json` file via
   a feature-gated binary target `node-l2-net-api-oas-exporter` like

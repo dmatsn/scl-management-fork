@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 /// Represents a VM object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct Vm {
@@ -15,7 +16,8 @@ pub struct Vm {
 
 /// Represents the status of a [Vm] object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VmStatus {
@@ -27,7 +29,8 @@ pub enum VmStatus {
 
 /// Represents the configuration of a [Vm] object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct VmConfig {
@@ -43,7 +46,8 @@ pub struct VmConfig {
 }
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum TargetVmStatus {
@@ -57,7 +61,8 @@ pub enum TargetVmStatus {
 
 /// Volume of the ComputeAPI.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct Volume {
@@ -68,7 +73,8 @@ pub struct Volume {
 
 /// Status of a [`Volume`].
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct VolumeStatus {
@@ -77,7 +83,8 @@ pub struct VolumeStatus {
 
 /// Whether the [`Volume`] is used by some [`Vm`] or not.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeVmUsage {
@@ -90,7 +97,8 @@ pub enum VolumeVmUsage {
 
 /// Initial configuration of a [`Volume`] requested by a user.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeConfig {
@@ -102,7 +110,8 @@ pub enum VolumeConfig {
 
 /// Represents a network device.
 #[derive(Debug, Deserialize, PartialEq, Clone, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkDevice {
@@ -111,7 +120,8 @@ pub enum NetworkDevice {
 
 /// Represents a TAP network device.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct TapNetDevice {
@@ -122,7 +132,8 @@ pub struct TapNetDevice {
 
 /// Represents a Volume object of the ComputeAPI.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum LocalVolume {
@@ -138,7 +149,8 @@ pub enum LocalVolume {
 }
 
 #[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 pub struct UuidParameter {
     /// UUID of the VM or Volume.
@@ -146,7 +158,8 @@ pub struct UuidParameter {
 }
 
 #[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
 #[cfg_attr(feature = "openapi", aide(output))]
 pub struct UuidQuery {
     /// UUID of the Volume.
