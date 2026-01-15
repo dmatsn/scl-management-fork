@@ -139,20 +139,60 @@ impl VolumeManager {
         }
     }
 
-    /// Returns the mutex that is used by the [`VolumeManager`] to lock file system interactions.
+    /// Mark volumes as free / not used by VMs.
+    pub async fn free_volumes(&self, uuids: &[Uuid]) -> Result<()> {
+        let _guard = self.fs_lock.lock().await;
+
+        for volume_uuid in uuids {
+            self.danger_set_volume_vm_usage(volume_uuid, None)?;
+        }
+
+        Ok(())
+    }
+
+    /// Reserve all volumes for the specified VM.
     ///
-    /// Must be used by the hypervisors to guarantee consistency between Volumes and VMs, e.g.
-    /// when a VM is configured to use a volume, it should lock the FS && reserve the Volume via
-    /// [`VolumeManager::danger_set_volume_vm_usage`], etc.
-    pub fn danger_get_fs_lock(&self) -> Arc<Mutex<()>> {
-        self.fs_lock.clone()
+    /// A symlink pointing to `vm_dir` will be created to persist the reservation.
+    ///
+    /// Fails if:
+    ///
+    /// - the volume does not exist, or
+    /// - the volume is used by a different VM.
+    pub async fn reserve_volumes(
+        &self,
+        vm_uuid: &Uuid,
+        vm_dir: &Path,
+        vol_uuids: &[Uuid],
+    ) -> Result<()> {
+        let _guard = self.fs_lock.lock().await;
+
+        // Check that all volumes must point to this VM or to no VM.
+        for uuid in vol_uuids {
+            if let Some(target_vm_uuid) = self.danger_get_volume_vm_usage(uuid)? {
+                if target_vm_uuid != *vm_uuid {
+                    // The volume is used by another VM. Abort!
+                    return Err(VolumeManagerError::VolumeIsBusy);
+                }
+            }
+        }
+
+        for uuid in vol_uuids {
+            self.danger_set_volume_vm_usage(uuid, Some(vm_dir))?;
+        }
+
+        Ok(())
+    }
+
+    /// Returns the UUID of the VM that uses the volume, if any.
+    pub async fn get_volume_vm_usage(&self, uuid: &Uuid) -> Result<Option<Uuid>> {
+        let _guard = self.fs_lock.lock().await;
+        self.danger_get_volume_vm_usage(uuid)
     }
 
     /// Returns the UUID of the VM that uses the volume, if any.
     ///
-    /// Danger: This function does not lock the file system. The caller must lock it
-    /// via [`VolumeManager::danger_get_fs_lock`] in advance to guarantee consistent transitions.
-    pub fn danger_get_volume_vm_usage(&self, uuid: &Uuid) -> Result<Option<Uuid>> {
+    /// Danger: This function does not lock the file system.
+    fn danger_get_volume_vm_usage(&self, uuid: &Uuid) -> Result<Option<Uuid>> {
         let vol_dir = self.get_volume_dir_path(uuid);
         if !vol_dir.exists() {
             return Err(VolumeManagerError::VolumeDoesNotExist);
@@ -174,9 +214,8 @@ impl VolumeManager {
 
     /// Updates the association of a Volume to a VM.
     ///
-    /// Danger: This function does not lock the file system. The caller must lock it
-    /// via [`VolumeManager::danger_get_fs_lock`] in advance to guarantee consistent transitions.
-    pub fn danger_set_volume_vm_usage(
+    /// Danger: This function does not lock the file system.
+    fn danger_set_volume_vm_usage(
         &self,
         volume_uuid: &Uuid,
         target_path: Option<&Path>,

@@ -320,7 +320,7 @@ impl CloudHypervisor {
     }
 
     /// Stop the Cloud Hypervisor process.
-    fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
+    async fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
         let socket_dir = &self.vmm_runtime_directory(uuid);
         if let Some(pid) = self.vmm_pid(uuid)? {
             match self.vmm_connect(uuid) {
@@ -343,17 +343,11 @@ impl CloudHypervisor {
         }
 
         // Free volumes.
-        let binding = self.volume_manager.danger_get_fs_lock();
-        let io_lock = binding.lock();
-        let vmm_config_path = self.vmm_config_path(uuid);
-        if vmm_config_path.exists() {
-            let vm_config = self.read_vm_config_file(uuid)?;
-            for volume_uuid in &vm_config.block_devices {
-                self.volume_manager
-                    .danger_set_volume_vm_usage(volume_uuid, None)
-                    .map_err(|e| HypervisorError::Io(e.to_string()))?;
-            }
-        }
+        let vm_config = self.read_vm_config_file(uuid)?;
+        self.volume_manager
+            .free_volumes(&vm_config.block_devices)
+            .await
+            .map_err(|e| HypervisorError::Io(e.to_string()))?;
 
         // Remove VMM directories
         let _ = fs::remove_dir_all(socket_dir).log_err();
@@ -361,7 +355,6 @@ impl CloudHypervisor {
         let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
 
         info!("Cloud Hypervisor stopped.");
-        drop(io_lock);
         Ok(())
     }
 }
@@ -432,6 +425,13 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        // The current logic does not support proper VM-updates, yet.
+        if self.vm_config_path(uuid).exists() {
+            return Err(HypervisorError::BadInputs(
+                "VM updates are not permitted".to_string(),
+            ));
+        }
+
         if vm_config.block_devices.is_empty() {
             return Err(HypervisorError::BadInputs(
                 "VM needs at least 1 volume".to_string(),
@@ -444,76 +444,37 @@ impl Hypervisor for CloudHypervisor {
             ));
         }
 
-        // Check requested volumes, prepare reservation and absolute paths.
-        let binding = self.volume_manager.danger_get_fs_lock();
-        let io_lock = binding.lock();
-        let mut local_volume_paths = Vec::new();
-        let mut reserve_volumes = Vec::new();
-        for volume_uuid in &vm_config.block_devices {
-            // The volume must exist.
-            let volume_path = self.volume_manager.get_volume_file_path(volume_uuid);
-            if !volume_path.exists() {
-                return Err(HypervisorError::BadInputs(format!(
-                    "Volume does not exist: {}",
-                    volume_path.to_string_lossy()
-                )));
-            }
-
-            // Check that the volume points to this VM or to no VM.
-            match self
-                .volume_manager
-                .danger_get_volume_vm_usage(volume_uuid)?
-            {
-                None => {
-                    // The volume is not used by any VM. Claim it later after all
-                    // the other volumes have been checked (avoids partial states that
-                    // some volumes get claimed, some errors occur)
-                    reserve_volumes.push(volume_uuid);
-                }
-                Some(target_uuid) => {
-                    if target_uuid != *uuid {
-                        // The volume is used by another VM. Abort!
-                        return Err(HypervisorError::BadInputs(format!(
-                            "Volume {} is already used by VM {}",
-                            volume_uuid, target_uuid
-                        )));
-                    } else {
-                        // The volume already points to our VM. Everything is good!
-                    }
-                }
-            }
-
-            local_volume_paths.push(volume_path);
-        }
-
         // Create the VMM data directory.
         let vmm_data_dir = self.vmm_data_directory(uuid);
         fs::create_dir_all(&vmm_data_dir)
             .map_err(|e| HypervisorError::Io(format!("Failed to create data directory: {}", e)))?;
 
+        // Reserve volumes.
+        if let Err(e) = self
+            .volume_manager
+            .reserve_volumes(uuid, vmm_data_dir.as_path(), &vm_config.block_devices)
+            .await
+        {
+            // One or more volumes do not exist or are used by another VM.
+            // Delete VMM data directory before propagating the error.
+            let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
+            return Err(e.into());
+        }
+
+        let volume_paths = vm_config
+            .block_devices
+            .iter()
+            .map(|uuid| self.volume_manager.get_volume_file_path(uuid))
+            .collect::<Vec<_>>();
+
         // Write the received SCL VM configuration to a file.
         self.write_vm_config_file(uuid, vm_config)?;
 
-        let vmm_config_path = self.vmm_config_path(uuid);
-        // If the VMM configuration file exist, use the old configuration as the VM has already been created.
-        if !vmm_config_path.exists() {
-            // The VMM configuration file does not exist, so generate VMM config and store it in a file.
-
-            // Claim volumes.
-            for volume_uuid in reserve_volumes {
-                self.volume_manager
-                    .danger_set_volume_vm_usage(volume_uuid, Some(vmm_data_dir.as_path()))?;
-            }
-
-            // Generate the CHV VMM config using the VM config and the local volumes.
-            let vmm_config = self.vm_create_body_from_config(vm_config, local_volume_paths);
-
-            // Writes the VMM configuration to a file in order to reuse it for restoring the VM.
-            self.write_chv_vmm_config_file(uuid, &vmm_config)?;
-        }
+        // Generate the CHV VMM config and store it in a file.
+        let vmm_config = self.vm_create_body_from_config(vm_config, volume_paths);
+        self.write_chv_vmm_config_file(uuid, &vmm_config)?;
 
         // Start the VM if desired.
-        drop(io_lock); // Release the lock so vm_start is able to lock.
         if let TargetVmStatus::Running = vm_config.target_state {
             self.vm_start(uuid).await?;
         }
@@ -527,7 +488,7 @@ impl Hypervisor for CloudHypervisor {
             let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
             info!("PUT: vm.delete() => {:?}", resp);
         }
-        self.vmm_stop(uuid)?;
+        self.vmm_stop(uuid).await?;
         Ok(())
     }
 
