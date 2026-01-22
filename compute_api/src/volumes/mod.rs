@@ -61,7 +61,6 @@ impl VolumeManager {
     /// Returns a list of all volume identifiers.
     pub async fn get_volumes_uuid(&self) -> Result<Vec<Uuid>> {
         log::debug!("VolumeManager: Get volumes.");
-        let _guard = self.fs_lock.lock().await;
 
         let mut uuids = vec![];
         let vols = get_volume_dirs(self.root_dir.as_path())?;
@@ -90,13 +89,16 @@ impl VolumeManager {
     /// if the volumes does not exist.
     pub async fn get_volume(&self, uuid: &Uuid) -> Result<Volume> {
         log::debug!("VolumeManager: Get volume.");
-        let _guard = self.fs_lock.lock().await;
 
         let vol_file = self.get_volume_file_path(uuid);
         let cfg = read_volume_config_from_fs(vol_file.as_path())?;
-        let vm_usage = match self.danger_get_volume_vm_usage(uuid)? {
-            None => VolumeVmUsage::NotAssociated,
-            Some(u) => VolumeVmUsage::UsedByVm(u),
+
+        let vm_usage = {
+            let _guard = self.fs_lock.lock().await;
+            match self.danger_get_volume_vm_usage(uuid)? {
+                None => VolumeVmUsage::NotAssociated,
+                Some(u) => VolumeVmUsage::UsedByVm(u),
+            }
         };
 
         Ok(Volume {
@@ -109,9 +111,9 @@ impl VolumeManager {
     /// if the volumes does not exist.
     pub async fn delete_volume(&self, uuid: &Uuid) -> Result<()> {
         log::debug!("VolumeManager: Delete volume.");
-        let _guard = self.fs_lock.lock().await;
 
         let vol_dir = self.get_volume_dir_path(uuid);
+        let _guard = self.fs_lock.lock().await;
         match self.danger_get_volume_vm_usage(uuid)? {
             None => fs::remove_dir_all(vol_dir.as_path()).map_err(VolumeManagerError::Io),
             Some(_p) => Err(VolumeManagerError::VolumeIsBusy),
@@ -122,7 +124,6 @@ impl VolumeManager {
     /// if a volume for the same UUID already exists.
     pub async fn create_volume(&self, uuid: &Uuid, cfg: &VolumeConfig) -> Result<PathBuf> {
         log::debug!("VolumeManage: Create volume.");
-        let _guard = self.fs_lock.lock().await;
 
         // Deny any updates to existing volumes.
         let vol_dir = self.get_volume_dir_path(uuid);
@@ -130,6 +131,7 @@ impl VolumeManager {
             return Err(VolumeManagerError::UpdateDenied);
         }
 
+        let _guard = self.fs_lock.lock().await;
         match cfg {
             VolumeConfig::VolumePath(_p) => {
                 error!("SCL-style Volume paths are currently not supported!");
