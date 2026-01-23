@@ -17,7 +17,8 @@ required-features = ["openapi"]
 
 [features]
 default = []
-openapi = [ "aide", "clap", "node-lib/openapi", "schemars", "scl-lib/openapi"]
+json-schema = [ "schemars" ]
+openapi = [ "aide", "clap", "node-lib/openapi", "json-schema" , "scl-lib/openapi"]
 
 [dependencies]
 aide = { workspace = true, optional = true }

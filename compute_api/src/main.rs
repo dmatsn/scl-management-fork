@@ -19,7 +19,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let api_server = api::ComputeApiServer::from_config(&config);
-    let router = api::v1::router(&config);
+    let app_state = api::v1::AppState::from_config(&config);
+    app_state.init().await?;
+    let router = api::v1::router(app_state);
 
     api_server.start(router).await?;
 

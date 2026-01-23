@@ -74,7 +74,7 @@ async fn main() {
         ComputeApiClient::new(reqwest_client)
     };
 
-    let vm_handler = VmHandler::new(&scl_client, &capi_client, "/var/lib/scl");
+    let vm_handler = VmHandler::new(&scl_client, &capi_client);
 
     // Main Loop to watch VM events and send heartbeat.
     loop {

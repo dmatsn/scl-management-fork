@@ -9,72 +9,103 @@ use scl_lib::client::{async_trait, SclClient, SclRequest};
 use scl_lib::controller_utils::{ControllerBasicError, SclObjectController};
 use scl_lib::LogError;
 
-use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use compute_api::api::v1::ComputeApiClient;
+use compute_api::uuid::Uuid;
 
 /// Represents an object that processes SCL events and executes hypervisor commands to transition
 /// the current local state to the described target state.
 pub struct VmHandler<'a> {
     scl_client: &'a SclClient,
     capi_client: &'a ComputeApiClient,
-    scl_volume_root: PathBuf,
 }
 
-impl<'a> VmHandler<'a> {
-    /// Creates and returns a new [VmHandler] instance.
-    pub fn new(
-        scl_client: &'a SclClient,
-        capi_client: &'a ComputeApiClient,
-        scl_volume_root: impl Into<PathBuf>,
-    ) -> Self {
-        VmHandler {
-            scl_client,
-            capi_client,
-            scl_volume_root: scl_volume_root.into(),
-        }
-    }
+/// Represents the Compute API objects that should be managed or used
+/// by the VM Controller for a single VM.
+struct ComputeApiConfig {
+    /// Represents volumes that are directly created by the VM controller.
+    /// These include [`BootVolume::Local`] volumes and volumes derived from
+    /// cloud-init configs from the VM. [`BootVolume::Local`] are expected
+    /// to be created by the Volume Controller.
+    volume_configs: Vec<(Uuid, compute_api::VolumeConfig)>,
 
-    /// Creates a [compute_api::VmConfig] for a SCL [VirtualMachine] object.
-    fn create_compute_api_vm_config(
+    /// A VM config that includes all volumes (also [`BootVolume::Local`]) via their UUIDs.
+    vm_config: (Uuid, compute_api::VmConfig),
+}
+
+impl ComputeApiConfig {
+    /// Creates a [`ComputeApiConfig`] for am `vm`, its SC (relevant for networking options),
+    /// and optionally a [`Volume`] if the `vm` has a [`BootVolume::Volume`].
+    fn derive(
         sc: &SeparationContext,
         vm: &VirtualMachine,
-        scl_volume_root: &Path,
-    ) -> Result<compute_api::VmConfig, ControllerBasicError> {
-        use compute_api::{BlockDevice, LocalVolume, NetworkDevice, TapNetDevice};
+        scl_volume: &Option<Volume>,
+    ) -> Result<ComputeApiConfig, ControllerBasicError> {
+        use compute_api::{LocalVolume, NetworkDevice, TapNetDevice, VolumeConfig};
         use node_lib::manager_utils::linux_networking::derive_net_ns_name;
+
+        // Create boot volume configuration.
+        let mut volumes = vec![]; // Create these volumes via Compute API if necessary.
+        let mut block_devices = vec![]; // Attach all volumes to the VM.
+
+        if let BootVolume::Local(vol) = &vm.spec.boot_volume {
+            // VM-local volumes are currently created via the VM Controller.
+            let config = VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                size_mib: vol.size_mib,
+                url: vol.image.as_ref().to_string(),
+            });
+            let uuid = Uuid::new_v5(&vm.uuid(), "boot-volume".as_bytes());
+            volumes.push((uuid, config));
+            block_devices.push(uuid);
+        };
+
+        if let Some(scl_volume) = scl_volume {
+            // SCL-Volumes are managed by the Volume Controller.
+            block_devices.push(scl_volume.uuid());
+        }
+
+        // Derive cloud init volume configuration.
+        if let Some(ci_config) = &vm.spec.cloud_init_config {
+            let ci_vol = VolumeConfig::LocalVolume(LocalVolume::CloudInit(ci_config.clone()));
+            let ci_uuid = Uuid::new_v5(&vm.uuid(), "cloud-init-volume".as_bytes());
+            volumes.push((ci_uuid, ci_vol));
+            block_devices.push(ci_uuid);
+        };
 
         let network_devices = vec![NetworkDevice::Tap(TapNetDevice {
             name: vm.spec.network_device_name.clone(),
             netns: Some(derive_net_ns_name(sc)),
         })];
 
-        let boot_volume = match &vm.spec.boot_volume {
-            BootVolume::Local(vol) => BlockDevice::LocalVolume(LocalVolume::RemoteImage {
-                size_mib: vol.size_mib,
-                url: vol.image.as_ref().to_string(),
-            }),
-            BootVolume::Volume(vol) => BlockDevice::VolumePath(
-                scl_volume_root
-                    .join(sc.name().as_str())
-                    .join(format!("volumes/{}", vol)),
-            ),
-        };
-        let block_devices = match &vm.spec.cloud_init_config {
-            Some(ci_config) => {
-                let ci_vol = BlockDevice::LocalVolume(LocalVolume::CloudInit(ci_config.clone()));
-                vec![boot_volume, ci_vol]
-            }
-            None => vec![boot_volume],
+        let vm_state = match vm.spec.target_state {
+            TargetVmStatus::Running => compute_api::TargetVmStatus::Running,
+            _ => compute_api::TargetVmStatus::Stopped,
         };
 
-        Ok(compute_api::VmConfig {
-            vcpu: vm.spec.resources.vcpu as u32,
-            memory_mb: vm.spec.resources.ram_mib,
-            block_devices,
-            network_devices,
+        Ok(ComputeApiConfig {
+            volume_configs: volumes,
+            vm_config: (
+                vm.uuid(),
+                compute_api::VmConfig {
+                    vcpu: vm.spec.resources.vcpu as u32,
+                    memory_mb: vm.spec.resources.ram_mib,
+                    target_state: vm_state,
+                    block_devices,
+                    network_devices,
+                },
+            ),
         })
+    }
+}
+
+impl<'a> VmHandler<'a> {
+    /// Creates and returns a new [VmHandler] instance.
+    pub fn new(scl_client: &'a SclClient, capi_client: &'a ComputeApiClient) -> Self {
+        VmHandler {
+            scl_client,
+            capi_client,
+        }
     }
 
     fn update_transition_info_on_error(
@@ -121,8 +152,31 @@ impl<'a> VmHandler<'a> {
         let node_req = SclRequest::new().obj_name(node_name);
         let node: Node = self.scl_client.show(&node_req).await?;
 
+        // Obtain separation context.
+        let sc_req = SclRequest::new().obj_name(&vm.separation_context);
+        let sc: SeparationContext = self.scl_client.show(&sc_req).await?;
+
+        // Obtain SCL-managed volume for its UUID and status.
+        let scl_volume: Option<Volume> = match &vm.spec.boot_volume {
+            BootVolume::Volume(ref vol) => {
+                let vol_req = SclRequest::<Volume>::new()
+                    .sc(&vm.separation_context)
+                    .obj_name(vol);
+                let vol = self.scl_client.show(&vol_req).await.map_err(|e| {
+                    error!("Failed to retrieve the volume from the SCL API: {}", e);
+                    e
+                })?;
+                Some(vol)
+            }
+            _ => None,
+        };
+
+        // Derive Compute API configs that are relevant for this VM.
+        let ca_config = ComputeApiConfig::derive(&sc, &vm, &scl_volume)?;
+
         if Self::is_to_be_deleted(&vm) {
-            let vm = VmHandler::exec_vm_delete(self.capi_client, &node, vm.clone()).await?;
+            let vm =
+                VmHandler::exec_vm_delete(self.capi_client, &node, vm.clone(), &ca_config).await?;
             self.scl_client
                 .update(
                     &SclRequest::<VirtualMachine>::new()
@@ -139,32 +193,17 @@ impl<'a> VmHandler<'a> {
             info!("The VM is in an unrecoverable error state: {:?}", e);
             return Ok(());
         };
-        // Check BootVolume status
-        if let BootVolume::Volume(ref vol) = &vm.spec.boot_volume {
-            let vol_req = SclRequest::<Volume>::new()
-                .sc(&vm.separation_context)
-                .obj_name(vol);
-            match self.scl_client.show(&vol_req).await {
-                Ok(vol) if vol.status != VolumeStatus::Active => {
-                    warn!("BootVolume {} is not active.", vol.name());
-                    return Ok(());
-                }
-                Err(e) => {
-                    error!("Failed to retrieve the volume from the SCL API: {}", e);
-                    return Err(ControllerBasicError::SclClient(e));
-                }
-                _ => (),
+
+        // Check BootVolume status.
+        if let Some(v) = scl_volume {
+            if v.status != VolumeStatus::Active {
+                warn!("BootVolume {} is not active.", v.name());
+                return Ok(());
             }
         }
-        // Obtain separation context
-        let sc_req = SclRequest::new().obj_name(&vm.separation_context);
-
-        let sc: SeparationContext = self.scl_client.show(&sc_req).await?;
-
-        let vm_config = Self::create_compute_api_vm_config(&sc, &vm, &self.scl_volume_root)?;
 
         if let Some(vm) = {
-            Self::exec_vm_update(self.capi_client, &node, vm.clone(), vm_config)
+            Self::exec_vm_update(self.capi_client, &node, vm.clone(), ca_config)
                 .await
                 .log_err()
                 // If an error occurs during the execution of the actions, the VmStatus must be
@@ -199,12 +238,19 @@ impl<'a> VmHandler<'a> {
         capi: &ComputeApiClient,
         node: &Node,
         mut vm: VirtualMachine,
+        ca_config: &ComputeApiConfig,
     ) -> Result<VirtualMachine, ControllerBasicError> {
         if Self::is_to_be_deleted(&vm) {
             let node_url = node.node_api.url.as_ref();
             let uuid = vm.uuid();
             let _ = capi.stop_vm(node_url, &uuid).await.log_err();
             capi.delete_vm(node_url, &uuid).await?;
+
+            // Remove any volumes managed by th VM controller (excludes BootVolume::Volume).
+            for (volume_uuid, _) in &ca_config.volume_configs {
+                let _ = capi.delete_volume(node_url, volume_uuid).await.log_err();
+            }
+
             // Remove the uppermost Finalizer.
             vm.metadata_mut()
                 .deletion_mark
@@ -220,38 +266,48 @@ impl<'a> VmHandler<'a> {
     /// Compares the desired state with the current local state, derives actions from it, executes
     /// them by calling the ComputeAPI, and returns an updated VirtualMachine object or None if it
     /// has not been changed.
-    pub async fn exec_vm_update(
+    async fn exec_vm_update(
         capi: &ComputeApiClient,
         node: &Node,
         mut vm: VirtualMachine,
-        vm_config: compute_api::VmConfig,
+        ComputeApiConfig {
+            volume_configs,
+            vm_config,
+        }: ComputeApiConfig,
     ) -> Result<Option<VirtualMachine>, ControllerBasicError> {
         debug!("Derive and execute actions.");
         if matches!(vm.status, VmStatus::NotAssigned(_) | VmStatus::Scheduled(_)) {
             return Err(ControllerBasicError::Application);
         }
         let node_url = node.node_api.url.as_ref();
-        let uuid = vm.uuid();
+
+        // Create volumes if necessary.
+        for (volume_uuid, volume_config) in volume_configs {
+            match capi.get_volume(node_url, &volume_uuid).await.ok() {
+                None => {
+                    debug!("Volume does not exist -> CREATE.");
+                    capi.create_volume_with_uuid(node_url, &volume_uuid, &volume_config)
+                        .await?
+                }
+                Some(_) => {
+                    debug!("Volume exists -> NOP.");
+                }
+            };
+        }
 
         // Mutate the VM status by calling the ComputeAPI and return the updated status of the VM.
         let capi_vm_status = {
+            let uuid = vm_config.0;
             // Query the current VM status of the ComputeAPI.
             let vm_status = capi.get_vm(node_url, &uuid).await.map(|vm| vm.status).ok();
 
             // Perform actions based on the difference between the actual ComputeAPI status and the SCLAPI target status.
             use compute_api::VmStatus::*;
             match (vm_status, &vm.spec.target_state) {
-                (None, TargetVmStatus::Stopped) => {
-                    debug!("Non-existent -> Stopped : CREATE.");
-                    capi.create_vm_with_uuid(node_url, &uuid, &vm_config)
+                (None, _) => {
+                    debug!("VM does not exist -> CREATE.");
+                    capi.create_vm_with_uuid(node_url, &uuid, &vm_config.1)
                         .await?
-                }
-                // Non-existent -> Running : CREATE & START.
-                (None, TargetVmStatus::Running) => {
-                    debug!("Non-existent -> Running : CREATE & START.");
-                    capi.create_vm_with_uuid(node_url, &uuid, &vm_config)
-                        .await?;
-                    capi.start_vm(node_url, &uuid).await?
                 }
                 (Some(Stopped), TargetVmStatus::Running) => {
                     debug!("Stopped -> Running : START.");

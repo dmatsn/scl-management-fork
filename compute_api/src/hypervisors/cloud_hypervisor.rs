@@ -1,23 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
-use async_trait::async_trait;
-
 use api_client::simple_api_full_command_and_response as simple_api_command;
+use async_trait::async_trait;
 use log::{error, info, warn};
-
+use node_lib::manager_utils::{linux_networking::ip_netns, run_command};
 use scl_lib::LogError;
-
 use serde::{Deserialize, Serialize};
-
 use serde_json::{json, Value};
-
 use std::fs;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-
 use uuid::Uuid;
 
-use crate::dto::{BlockDevice, NetworkDevice, Vm, VmConfig, VmStatus};
-use crate::volumes;
+use crate::dto::{NetworkDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
+use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
 
@@ -57,32 +52,20 @@ pub struct CloudHypervisor {
     data_dir: PathBuf,
     // Path of the Cloud Hypervisor kernel firmware file.
     kernel_firmware: PathBuf,
+
+    volume_manager: VolumeManager,
 }
 
 impl CloudHypervisor {
     /// Constructs and returns a [CloudHypervisor] object.
-    pub fn new(
-        runtime_dir: impl Into<PathBuf>,
-        log_dir: impl Into<PathBuf>,
-        data_dir: impl Into<PathBuf>,
-        kernel_firmware: impl Into<PathBuf>,
-    ) -> Self {
+    pub fn new(chv_config: &CloudHypervisorConfig, volume_manager: VolumeManager) -> Self {
         Self {
-            runtime_dir: runtime_dir.into(),
-            log_dir: log_dir.into(),
-            data_dir: data_dir.into(),
-            kernel_firmware: kernel_firmware.into(),
+            runtime_dir: chv_config.runtime_dir.clone(),
+            log_dir: chv_config.log_dir.clone(),
+            data_dir: chv_config.data_dir.clone(),
+            kernel_firmware: chv_config.kernel_firmware.clone(),
+            volume_manager,
         }
-    }
-
-    /// Constructs and returns a [CloudHypervisor] object from a [CloudHypervisorConfig].
-    pub fn from_config(config: &CloudHypervisorConfig) -> Self {
-        Self::new(
-            &config.runtime_dir,
-            &config.log_dir,
-            &config.data_dir,
-            &config.kernel_firmware,
-        )
     }
 
     /// Returns the directory path where the UNIX socket to the VM is located.
@@ -95,30 +78,42 @@ impl CloudHypervisor {
         PathBuf::from(&self.data_dir).join(uuid.to_string())
     }
 
-    /// Returns the [PathBuf] of the VMM socket file.
+    /// Returns the [`PathBuf`] of the VMM socket file.
     ///
     /// It is assumed that there is exactly one socket file in the corresponding directory. If
     /// there are several, the first one is returned.
-    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<PathBuf> {
-        for entry in (fs::read_dir(self.vmm_runtime_directory(uuid))
-            .map_err(|e| HypervisorError(e.to_string()))?)
-        .flatten()
-        {
-            if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
-                return Ok(entry.path());
+    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<Option<PathBuf>> {
+        let dir = self.vmm_runtime_directory(uuid);
+        if dir.exists() {
+            for entry in
+                (fs::read_dir(dir).map_err(|e| HypervisorError::Io(e.to_string()))?).flatten()
+            {
+                if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
+                    return Ok(Some(entry.path()));
+                }
             }
         }
-        Err(HypervisorError("Socket file does not exist.".to_string()))
+
+        // Directory does not exist or is empty.
+        Ok(None)
     }
 
     /// Returns the process identifier of the VMM process.
-    fn vmm_pid(&self, uuid: &Uuid) -> Result<i32> {
+    fn vmm_pid(&self, uuid: &Uuid) -> Result<Option<i32>> {
         self.vmm_socket_path(uuid)?
-            .file_stem()
-            .ok_or_else(|| HypervisorError("Invalid PID file name.".to_string()))?
-            .to_string_lossy()
-            .parse()
-            .map_err(|e| HypervisorError(format!("Failed to parse PID string into i32: {}", e)))
+            .map(|path| {
+                path.file_stem()
+                    .ok_or_else(|| HypervisorError::Io("Invalid PID file name.".to_string()))?
+                    .to_string_lossy()
+                    .parse::<i32>()
+                    .map_err(|e| {
+                        HypervisorError::Parsing(format!(
+                            "Failed to parse PID string into i32: {}",
+                            e
+                        ))
+                    })
+            })
+            .transpose()
     }
 
     /// Returns the directory path where the logs for a VM are located.
@@ -126,15 +121,13 @@ impl CloudHypervisor {
         PathBuf::from(&self.log_dir).join(uuid.to_string())
     }
 
-    /// Returns the directory path where the volumes for a VM are located.
-    fn vmm_volume_directory(&self, uuid: &Uuid) -> PathBuf {
-        PathBuf::from(&self.data_dir).join(format!("{}/volumes", uuid))
-    }
-
-    /// Try to connect to the UNIX socket of the VM and  returns a [UnixStream].
+    /// Try to connect to the UNIX socket of the VM and return a [`UnixStream`].
     fn vmm_connect(&self, uuid: &Uuid) -> Result<UnixStream> {
-        UnixStream::connect(self.vmm_socket_path(uuid)?)
-            .map_err(|e| HypervisorError(format!("Failed to connect to socket: {}.", e)))
+        let path = self
+            .vmm_socket_path(uuid)?
+            .ok_or(HypervisorError::Io("Socket file does not exist".into()))?;
+        UnixStream::connect(path)
+            .map_err(|e| HypervisorError::Io(format!("Failed to connect to socket: {}.", e)))
     }
 
     /// Sends a ping message to the hypervisor to check for vitality.
@@ -158,21 +151,21 @@ impl CloudHypervisor {
                 .truncate(true)
                 .open(self.vmm_config_path(uuid))
                 .map_err(|e| {
-                    HypervisorError(format!("Failed to open VMM configuration file: {}", e))
+                    HypervisorError::Io(format!("Failed to open VMM configuration file: {}", e))
                 })?,
             &vmm_config,
         )
-        .map_err(|e| HypervisorError(format!("Failed to write VMM configuration JSON: {}", e)))
+        .map_err(|e| HypervisorError::Io(format!("Failed to write VMM configuration JSON: {}", e)))
     }
 
     /// Reads the Cloud Hypervisor VMM configuration JSON from file.
     fn read_chv_vmm_config_file(&self, uuid: &Uuid) -> Result<serde_json::Value> {
-        serde_json::from_reader(
-            fs::File::open(self.vmm_config_path(uuid)).map_err(|e| {
-                HypervisorError(format!("Failed to open VM configuration file: {}", e))
-            })?,
-        )
-        .map_err(|e| HypervisorError(format!("Failed to parse VM configuration JSON: {}", e)))
+        serde_json::from_reader(fs::File::open(self.vmm_config_path(uuid)).map_err(|e| {
+            HypervisorError::Io(format!("Failed to open VM configuration file: {}", e))
+        })?)
+        .map_err(|e| {
+            HypervisorError::Parsing(format!("Failed to parse VM configuration JSON: {}", e))
+        })
     }
 
     /// Translates an [VmConfig] object into a *Cloud Hypervisor VmConfig* JSON string.
@@ -184,11 +177,6 @@ impl CloudHypervisor {
         let mut disks: Vec<serde_json::Value> = Vec::new();
         for vol in local_volumes {
             disks.push(serde_json::json!({ "path": &vol.to_string_lossy(), "readonly": false }))
-        }
-        for dev in &vm_config.block_devices {
-            if let BlockDevice::VolumePath(path) = dev {
-                disks.push(serde_json::json!({ "path": &path, "readonly": false }))
-            }
         }
 
         let mut netdevs: Vec<serde_json::Value> = Vec::new();
@@ -224,24 +212,30 @@ impl CloudHypervisor {
             .join("compute-api-vm-config.json")
     }
 
-    /// Reads the ComputeAPI [VmConfig] from a file.
+    /// Reads the ComputeAPI [VmConfig] from a file. Raises [`HypervisorError::VmNotFound`]
+    /// when the config files does not exist.
     fn read_vm_config_file(&self, uuid: &Uuid) -> Result<VmConfig> {
-        serde_json::from_reader(
-            fs::File::open(self.vm_config_path(uuid)).map_err(|e| {
-                HypervisorError(format!("Failed to open VM configuration file: {}", e))
-            })?,
-        )
-        .map_err(|e| HypervisorError(format!("Failed to parse VM configuration JSON: {}", e)))
+        let path = self.vm_config_path(uuid);
+        if path.exists() {
+            serde_json::from_reader(fs::File::open(path).map_err(|e| {
+                HypervisorError::Io(format!("Failed to open VM configuration file: {}", e))
+            })?)
+            .map_err(|e| {
+                HypervisorError::Parsing(format!("Failed to parse VM configuration JSON: {}", e))
+            })
+        } else {
+            Err(HypervisorError::VmNotFound)
+        }
     }
 
     /// Writes the ComputeAPI [VmConfig] to a file.
     fn write_vm_config_file(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
         let compute_api_vm_config_file =
             fs::File::create(self.vm_config_path(uuid)).map_err(|e| {
-                HypervisorError(format!("Failed to create VM configuration file: {}", e))
+                HypervisorError::Io(format!("Failed to create VM configuration file: {}", e))
             })?;
         serde_json::to_writer_pretty(compute_api_vm_config_file, &vm_config).map_err(|e| {
-            HypervisorError(format!(
+            HypervisorError::Io(format!(
                 "Failed to write VM configuration JSON to file: {}",
                 e
             ))
@@ -265,8 +259,9 @@ impl CloudHypervisor {
         let _ = fs::remove_dir_all(socket_dir);
 
         // Create the directory for the socket file.
-        fs::create_dir_all(socket_dir)
-            .map_err(|e| HypervisorError(format!("Failed to create socket directory: {}", e)))?;
+        fs::create_dir_all(socket_dir).map_err(|e| {
+            HypervisorError::Io(format!("Failed to create socket directory: {}", e))
+        })?;
 
         let socket_dir_str = socket_dir.to_string_lossy();
         let log_dir_str = log_dir.to_string_lossy();
@@ -306,7 +301,7 @@ impl CloudHypervisor {
         if retry_cnt <= 0 {
             let _ = child.kill().log_err();
             let _ = fs::remove_dir_all(socket_dir).log_err();
-            return Err(HypervisorError("Failed to connect.".to_string()));
+            return Err(HypervisorError::Io("Failed to connect.".to_string()));
         }
 
         // Rename socket file to encode PID of the HV process.
@@ -314,7 +309,7 @@ impl CloudHypervisor {
         if let Err(e) = fs::rename(hv_socket_path, pid_socket_path) {
             let _ = child.kill().log_err();
             let _ = fs::remove_dir_all(socket_dir).log_err();
-            return Err(HypervisorError(format!(
+            return Err(HypervisorError::Io(format!(
                 "Failed to rename socket file: {}",
                 e
             )));
@@ -325,26 +320,34 @@ impl CloudHypervisor {
     }
 
     /// Stop the Cloud Hypervisor process.
-    fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
+    async fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
         let socket_dir = &self.vmm_runtime_directory(uuid);
-
-        match self.vmm_connect(uuid) {
-            // Connection established. Send shutdown request
-            Ok(mut socket) => {
-                let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
-                info!("PUT: vmm.shutdown() => {:?}", resp);
-                // If the VMM returns a error kill the process by sending a signal
-                if resp.log_err().is_err() {
-                    let _ = kill_with_timeout(self.vmm_pid(uuid)?, 1).log_err();
+        if let Some(pid) = self.vmm_pid(uuid)? {
+            match self.vmm_connect(uuid) {
+                // Connection established. Send shutdown request
+                Ok(mut socket) => {
+                    let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
+                    info!("PUT: vmm.shutdown() => {:?}", resp);
+                    // If the VMM returns a error kill the process by sending a signal
+                    if resp.log_err().is_err() {
+                        let _ = kill_with_timeout(pid, 1).log_err();
+                    }
+                }
+                // Failed to connect to the VMM. Kill the process by sending a signal
+                Err(e) => {
+                    error!("Failed to connect to the Hypervisor: {}", e);
+                    // Log error but do not return, so that in any case the directory is deleted.
+                    let _ = kill_with_timeout(pid, 1).log_err();
                 }
             }
-            // Failed to connect to the VMM. Kill the process by sending a signal
-            Err(e) => {
-                error!("Failed to connect to the Hypervisor: {}", e);
-                // Log error but do not return, so that in any case the directory is deleted.
-                let _ = kill_with_timeout(self.vmm_pid(uuid)?, 1).log_err();
-            }
         }
+
+        // Free volumes.
+        let vm_config = self.read_vm_config_file(uuid)?;
+        self.volume_manager
+            .free_volumes(&vm_config.block_devices)
+            .await
+            .map_err(|e| HypervisorError::Io(e.to_string()))?;
 
         // Remove VMM directories
         let _ = fs::remove_dir_all(socket_dir).log_err();
@@ -363,16 +366,16 @@ impl Hypervisor for CloudHypervisor {
         let mut vms: Vec<Uuid> = vec![];
         let directory = match fs::read_dir(&self.data_dir) {
             Ok(dir) => dir,
-            Err(_) => return Ok(vms),
+            Err(_) => return Ok(vms), // The directory does not exist, thus no VM exists.
         };
 
         for file in directory {
             vms.push(
-                file.map_err(|e| HypervisorError(format!("Not a DirEntry: {e}")))?
+                file.map_err(|e| HypervisorError::Io(format!("Not a DirEntry: {e}")))?
                     .file_name()
                     .to_string_lossy()
                     .parse()
-                    .map_err(|e| HypervisorError(format!("Failed to parse UUID: {e}")))?,
+                    .map_err(|e| HypervisorError::Parsing(format!("Failed to parse UUID: {e}")))?,
             )
         }
 
@@ -380,8 +383,31 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_start(&self, uuid: &Uuid) -> Result<()> {
-        // Start the VMM process
-        self.vmm_start(uuid, &self.read_vm_config_file(uuid)?)?;
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Running {
+            vm_config.target_state = TargetVmStatus::Running;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already running.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Running {
+            return Ok(());
+        }
+
+        // Make sure the network namespace exists.
+        for net_dev in &vm_config.network_devices {
+            if let NetworkDevice::Tap(TapNetDevice {
+                name: _,
+                netns: Some(netns),
+            }) = net_dev
+            {
+                let _ = ip_netns::create_network_namespace_and_enable_lo(run_command, netns);
+            }
+        }
+
+        // Start the VMM process.
+        self.vmm_start(uuid, &vm_config)?;
 
         let mut socket = self.vmm_connect(uuid)?;
 
@@ -392,56 +418,77 @@ impl Hypervisor for CloudHypervisor {
             info!("PUT: vm.create({}) => {:?}", vmm_config, resp);
         }
 
-        // Start the VM
+        // Start the VM.
         let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None)?;
         info!("PUT: vm.boot() => {:?}", resp);
         Ok(())
     }
 
     async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        // The current logic does not support proper VM-updates, yet.
+        if self.vm_config_path(uuid).exists() {
+            return Err(HypervisorError::BadInputs(
+                "VM updates are not permitted".to_string(),
+            ));
+        }
+
+        if vm_config.block_devices.is_empty() {
+            return Err(HypervisorError::BadInputs(
+                "VM needs at least 1 volume".to_string(),
+            ));
+        }
+
+        if vm_config.network_devices.is_empty() {
+            return Err(HypervisorError::BadInputs(
+                "VM needs at least 1 network device".to_string(),
+            ));
+        }
+
         // Create the VMM data directory.
-        fs::create_dir_all(self.vmm_data_directory(uuid))
-            .map_err(|e| HypervisorError(format!("Failed to create data directory: {}", e)))?;
+        let vmm_data_dir = self.vmm_data_directory(uuid);
+        fs::create_dir_all(&vmm_data_dir)
+            .map_err(|e| HypervisorError::Io(format!("Failed to create data directory: {}", e)))?;
+
+        // Reserve volumes.
+        if let Err(e) = self
+            .volume_manager
+            .reserve_volumes(uuid, vmm_data_dir.as_path(), &vm_config.block_devices)
+            .await
+        {
+            // One or more volumes do not exist or are used by another VM.
+            // Delete VMM data directory before propagating the error.
+            let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
+            return Err(e.into());
+        }
+
+        let volume_paths = vm_config
+            .block_devices
+            .iter()
+            .map(|uuid| self.volume_manager.get_volume_file_path(uuid))
+            .collect::<Vec<_>>();
 
         // Write the received SCL VM configuration to a file.
         self.write_vm_config_file(uuid, vm_config)?;
 
-        let vmm_config_path = self.vmm_config_path(uuid);
-        // If the VMM configuration file exist, use the old configuration as the VM has already been created.
-        if !vmm_config_path.exists() {
-            // The VMM configuration file does not exist, so:
-            //    1. Create volumes
-            //    2. Generate the VMM configuration
-            //    3. Write it to a file
+        // Generate the CHV VMM config and store it in a file.
+        let vmm_config = self.vm_create_body_from_config(vm_config, volume_paths);
+        self.write_chv_vmm_config_file(uuid, &vmm_config)?;
 
-            // Create LocalVolumes
-            let vmm_volume_dir = self.vmm_volume_directory(uuid);
-            let _ = fs::create_dir_all(&vmm_volume_dir);
-            let mut local_volume_paths = Vec::new();
-            for dev in &vm_config.block_devices {
-                if let BlockDevice::LocalVolume(vol) = dev {
-                    let vol_uuid = Uuid::new_v4();
-                    let vol_dir = PathBuf::from(&vmm_volume_dir).join(vol_uuid.to_string());
-                    let vol_path = volumes::create_volume(&vol_dir, vol)
-                        .await
-                        .map_err(|e| HypervisorError(e.to_string()))?;
-                    local_volume_paths.push(vol_path);
-                }
-            }
-            // Generate the CHV VMM config using the VM config and the local volumes.
-            let vmm_config = self.vm_create_body_from_config(vm_config, local_volume_paths);
-            // Writes the VMM configuration to a file in order to reuse it for restoring the VM.
-            self.write_chv_vmm_config_file(uuid, &vmm_config)?;
+        // Start the VM if desired.
+        if let TargetVmStatus::Running = vm_config.target_state {
+            self.vm_start(uuid).await?;
         }
 
         Ok(())
     }
 
     async fn vm_delete(&self, uuid: &Uuid) -> Result<()> {
-        let mut socket = self.vmm_connect(uuid)?;
-        let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
-        info!("PUT: vm.delete() => {:?}", resp);
-        self.vmm_stop(uuid)?;
+        let _ = self.read_vm_config_file(uuid)?;
+        if let Ok(mut socket) = self.vmm_connect(uuid) {
+            let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
+            info!("PUT: vm.delete() => {:?}", resp);
+        }
+        self.vmm_stop(uuid).await?;
         Ok(())
     }
 
@@ -455,12 +502,13 @@ impl Hypervisor for CloudHypervisor {
             // status of the VM can be determined from the response of an info request.
             Ok(mut socket) => {
                 let resp = simple_api_command(&mut socket, "GET", "vm.info", None)?
-                    .ok_or_else(|| HypervisorError("VM not found.".to_string()))?;
+                    .ok_or_else(|| HypervisorError::Vmm("VM not found.".to_string()))?;
 
                 info!("GET: vm.info() => {:?}", resp);
 
-                let info: Value = serde_json::from_str(&resp)
-                    .map_err(|e| HypervisorError(format!("Failed to parse JSON string: {}", e)))?;
+                let info: Value = serde_json::from_str(&resp).map_err(|e| {
+                    HypervisorError::Parsing(format!("Failed to parse JSON string: {}", e))
+                })?;
 
                 match info["state"].as_str() {
                     // Maps the CHV state `Created` to Compute API `Stopped` because the is no `Created` state.
@@ -468,7 +516,7 @@ impl Hypervisor for CloudHypervisor {
                     Some("Paused") => VmStatus::Stopped,
                     Some("Running") => VmStatus::Running,
                     Some("Shutdown") => VmStatus::Stopped,
-                    _ => return Err(HypervisorError("Invalid local state".to_string())),
+                    _ => return Err(HypervisorError::Parsing("Invalid local state".to_string())),
                 }
             }
             // If the connection fails, the VMStatus is Stopped.
@@ -479,6 +527,18 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_stop(&self, uuid: &Uuid) -> Result<()> {
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Stopped {
+            vm_config.target_state = TargetVmStatus::Stopped;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already stopped.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Stopped {
+            return Ok(());
+        }
+
         let mut socket = self.vmm_connect(uuid)?;
         let resp = simple_api_command(&mut socket, "PUT", "vm.shutdown", None)?;
         info!("PUT: vm.shutdown() => {:?}", resp);
@@ -488,23 +548,40 @@ impl Hypervisor for CloudHypervisor {
 
 #[cfg(test)]
 mod test {
-
     use super::*;
 
     use crate::dto::TapNetDevice;
+    use crate::volumes;
 
     fn vm_config() -> VmConfig {
         VmConfig {
             vcpu: 1,
             memory_mb: 4096,
             block_devices: vec![
-                BlockDevice::VolumePath(PathBuf::from("./volumes/vol01")),
-                BlockDevice::VolumePath(PathBuf::from("./volumes/cloud-init.iso")),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap(),
             ],
             network_devices: vec![NetworkDevice::Tap(TapNetDevice {
                 name: "tapvm01".to_string(),
                 netns: None,
             })],
+            target_state: TargetVmStatus::Running,
+        }
+    }
+
+    fn vol_manager(root_path: &str) -> VolumeManager {
+        VolumeManager::new(&PathBuf::from(root_path))
+    }
+
+    fn _prepare_mock_volumes(vol_manager: &VolumeManager, uuids: &Vec<Uuid>) {
+        for uuid in uuids {
+            // Create the directory.
+            let dir_path = vol_manager.get_volume_dir_path(uuid);
+            fs::create_dir_all(&dir_path).unwrap();
+
+            // Create a fake volume.
+            let file_path = vol_manager.get_volume_file_path(uuid);
+            let _ = volumes::allocate(&file_path, 1);
         }
     }
 
@@ -514,7 +591,7 @@ mod test {
             runtime_dir: "/run/compute-api/vms".into(),
             ..Default::default()
         };
-        let hv = CloudHypervisor::from_config(&config);
+        let hv = CloudHypervisor::new(&config, vol_manager("/run/compute-api/volumes"));
         assert_eq!(
             hv.vmm_runtime_directory(&Uuid::nil()),
             PathBuf::from(format!("/run/compute-api/vms/{}", Uuid::nil()))
@@ -527,12 +604,17 @@ mod test {
             kernel_firmware: "./hypervisor-fw".into(),
             ..Default::default()
         };
-        let hv = CloudHypervisor::from_config(&hv_config);
 
-        let vm_create_body = r#"{"console":{"mode":"Off"},"cpus":{"boot_vcpus":1,"max_vcpus":1},"disks":[{"path":"./volumes/vol01","readonly":false},{"path":"./volumes/cloud-init.iso","readonly":false}],"memory":{"size":4294967296},"net":[{"tap":"tapvm01"}],"payload":{"cmdline":"console=ttyS0","kernel":"./hypervisor-fw"},"serial":{"mode":"Tty"}}"#;
+        let hv = CloudHypervisor::new(&hv_config, vol_manager("/run/compute-api/volumes"));
+        let disk_paths: Vec<_> = vm_config()
+            .block_devices
+            .iter()
+            .map(|u| hv.volume_manager.get_volume_file_path(u))
+            .collect();
+        let vm_create_body = r#"{"console":{"mode":"Off"},"cpus":{"boot_vcpus":1,"max_vcpus":1},"disks":[{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume","readonly":false},{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000002/volume","readonly":false}],"memory":{"size":4294967296},"net":[{"tap":"tapvm01"}],"payload":{"cmdline":"console=ttyS0","kernel":"./hypervisor-fw"},"serial":{"mode":"Tty"}}"#;
 
         assert_eq!(
-            hv.vm_create_body_from_config(&vm_config(), vec![])
+            hv.vm_create_body_from_config(&vm_config(), disk_paths)
                 .to_string(),
             vm_create_body
         );

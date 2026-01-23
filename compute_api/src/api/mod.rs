@@ -6,6 +6,8 @@ pub use server::ComputeApiServer;
 
 mod server {
     #[cfg(feature = "openapi")]
+    use crate::api::v1::AppState;
+    #[cfg(feature = "openapi")]
     use aide::{openapi::OpenApi, transform::TransformOpenApi};
     use axum_server::Handle;
     use node_lib::aide_helpers::router::RouterType;
@@ -63,7 +65,8 @@ mod server {
         pub fn derive_openapi() -> Result<String, String> {
             aide::gen::extract_schemas(true);
             let mut api = OpenApi::default();
-            let router = super::v1::router(&config::Config::default());
+            let app_state = AppState::from_config(&config::Config::default());
+            let router = super::v1::router(app_state);
             let _ = router.finish_api_with(&mut api, transform_openapi);
 
             let json = serde_json::to_value(api).map_err(|e| e.to_string())?;

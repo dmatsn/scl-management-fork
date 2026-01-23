@@ -47,7 +47,13 @@ impl RemoteNodeLocalState {
     fn has_tap_for(&self, vm: &VirtualMachine) -> bool {
         let ref_tap_name = &vm.spec.network_device_name;
         match &self.net_ns_state {
-            Some(state) => state.taps.iter().any(|tap| tap.name == *ref_tap_name),
+            Some(state) => {
+                // The tap device must exist AND be linked to the bridge.
+                state
+                    .taps
+                    .iter()
+                    .any(|tap| tap.name == *ref_tap_name && tap.master.is_some())
+            }
             None => false,
         }
     }
