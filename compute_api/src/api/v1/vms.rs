@@ -59,6 +59,10 @@ pub fn router() -> RouterType<super::AppState> {
         HttpMethod::Put => put_vm_stop, docs_put_vm_stop
     ]);
 
+    register_documented_route!(router, "/vms/:uuid/shutdown", docs_vm, [
+        HttpMethod::Put => put_vm_shutdown, docs_put_vm_shutdown
+    ]);
+
     router
 }
 
@@ -153,6 +157,25 @@ async fn put_vm_stop(
 #[cfg(feature = "openapi")]
 fn docs_put_vm_stop(op: TransformOperation) -> TransformOperation {
     op.summary("Stop VM")
+        .response::<{ status_code_mappings::OK.0 }, Json<Vm>>()
+}
+
+/// Gracefully stops the [Vm] with the specified [Uuid].
+///
+/// Returns an error if no [Vm] exists for the specified [Uuid].
+/// Does nothing if the [Vm] is already stopped.
+async fn put_vm_shutdown(
+    State(hv): State<HypervisorState>,
+    Path(UuidParameter { uuid }): Path<UuidParameter>,
+) -> Result<Json<Vm>> {
+    debug!("PUT /vms/{}/shutdown", uuid);
+    hv.vm_graceful_shutdown(&uuid).await?;
+    Ok(Json(hv.vm_status(&uuid).await?))
+}
+
+#[cfg(feature = "openapi")]
+fn docs_put_vm_shutdown(op: TransformOperation) -> TransformOperation {
+    op.summary("Gracefully stop VM")
         .response::<{ status_code_mappings::OK.0 }, Json<Vm>>()
 }
 
