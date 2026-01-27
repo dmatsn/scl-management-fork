@@ -67,14 +67,14 @@ by the underlying Linux system.
 
 See also: [OpenAPI specification of the Compute API](../../references/compute-openapi/).
 
-The Compute API is a service that allows users to manage virtual machines
+The Compute API is a service that allows users to manage volumes and virtual machines
 on the host where the service is running. It uses the [cloud-hypervisor](https://www.cloudhypervisor.org/)
 as a virtual machine monitor.
 
-All VMs are identified via a user-specified `UUID`. In order to create a VM,
+Volumes and VMs are identified via user-specified `UUID`s. In order to create a VM,
 one must also specify the amount of vCPU and RAM the VM gets assigned. In addition,
-block storage devices and network devices (currently limited to tap devices) to be bound to the VM can
-be specified.
+block storage devices (volume `UUID`s) and network devices (currently limited to tap devices)
+to be bound to the VM can be specified.
 
 Concerning block storage options, several use-cases are supported:
 
