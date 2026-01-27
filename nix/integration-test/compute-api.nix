@@ -95,7 +95,7 @@
         f"{BOOT_VOLUME_UUID}",
         f"{CLOUDINIT_VOLUME_UUID}",
       ],
-      "network_devices": [ { "tap": { "name": "tap01" } } ],
+      "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } } ],
       "target_state": "running"
     }
 
@@ -259,9 +259,12 @@
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
 
     print("Try to access the VM via SSH")
-    computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
+    output = computeApi.wait_until_succeeds(
+      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 ip a"
     )
+    print("Check guest-side tap device mac address")
+    print(output)
+    assert "50:52:54:43:4c:31" in output
 
     print("Reboot the VM and check if the Guest-VM gets started again")
     computeApi.reboot()

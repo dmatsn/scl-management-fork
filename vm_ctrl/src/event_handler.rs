@@ -76,6 +76,7 @@ impl ComputeApiConfig {
         let network_devices = vec![NetworkDevice::Tap(TapNetDevice {
             name: vm.spec.network_device_name.clone(),
             netns: Some(derive_net_ns_name(sc)),
+            mac: None,
         })];
 
         let vm_state = match vm.spec.target_state {
