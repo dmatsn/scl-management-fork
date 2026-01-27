@@ -62,7 +62,7 @@ impl std::fmt::Display for VolumeManagerError {
         use VolumeManagerError::*;
         match self {
             CloudInit(e) => write!(f, "CloudInit Error: {}", e),
-            Http(e) => e.fmt(f),
+            Http(e) => write!(f, "Failed to obtain the remote image: {}", e),
             Io(e) => e.fmt(f),
             Uuid(e) => e.fmt(f),
             UncertainRemoteImageSize => write!(f, "UncertainRemoteImageSize"),

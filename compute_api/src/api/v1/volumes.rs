@@ -27,6 +27,7 @@ impl IntoResponse for VolumeManagerError {
             VolumeDoesNotExist => (StatusCode::NOT_FOUND, self.to_string()).into_response(),
             ChecksumMissmatch(_, _)
             | CloudInit(_)
+            | Http(_)
             | UncertainRemoteImageSize
             | RemoteImageExceedsVolumeSize
             | VolumeIsBusy => (StatusCode::BAD_REQUEST, self.to_string()).into_response(),
