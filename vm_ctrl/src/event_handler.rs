@@ -316,7 +316,7 @@ impl<'a> VmHandler<'a> {
                 }
                 (Some(Running), TargetVmStatus::Stopped) => {
                     debug!("Running -> Stopped : STOP.");
-                    capi.stop_vm(node_url, &uuid).await?
+                    capi.shutdown_vm(node_url, &uuid).await?
                 }
                 (Some(Running), TargetVmStatus::Running) => {
                     debug!("Running -> Running : NOP.");
