@@ -329,6 +329,14 @@ async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathBuf> 
         }
         CloudInit(config) => create_volume_from_cloud_init(vol_dir, config),
     }
+    .map_err(|e| {
+        log::warn!("Local volume creation failed, cleaning up directory: {}", e);
+        if let Err(io_e) = fs::remove_dir_all(vol_dir).map_err(VolumeManagerError::Io) {
+            io_e
+        } else {
+            e
+        }
+    })
 }
 
 /// Conversion from Bytes to MebiBytes.

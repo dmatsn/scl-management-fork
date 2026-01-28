@@ -56,6 +56,15 @@
       }
     }
 
+    BOOT_VOLUME_CONFIG_NONSENE_URL = {
+      "local_volume": {
+        "remote_image": {
+          "size_mib": 4096,
+          "url": "http://localhost:9999/this-image-does-not-exist.raw"
+        }
+      }
+    }
+
     CLOUDINIT_VOLUME_CONFIG = {
       "local_volume": {
         "cloud_init": {
@@ -132,6 +141,12 @@
     print("GET on non-existing volume results in 404")
     status = computeApi.succeed(f"{CURL_STATUS} {GET} http://localhost:4242/compute/v1/volumes/{BOOT_VOLUME_UUID}")
     assert status == '404'
+
+    print("Volumes with download failures don't show up in the API")
+    status = computeApi.succeed(f"{CURL_STATUS} {POST} http://localhost:4242/compute/v1/volumes?uuid={BOOT_VOLUME_UUID} -d '{json.dumps(BOOT_VOLUME_CONFIG_NONSENE_URL)}'")
+    assert status == '400'
+    vols = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes"))
+    assert vols == []
 
     print("Create boot volume")
     status = computeApi.succeed(f"{CURL_STATUS} {POST} http://localhost:4242/compute/v1/volumes?uuid={BOOT_VOLUME_UUID} -d '{json.dumps(BOOT_VOLUME_CONFIG)}'")
