@@ -54,7 +54,7 @@ nav:
     - Rust API: references/rust_api/scl_lib/index.html
     - Modules:
       - api: references/modules/api.md
-      #- compute-api: references/modules/compute-api.md
+      - computeApi: references/modules/compute-api.md
       - local-l2-net-ctrl: references/modules/local-l2-net-ctrl.md
       - local-l3-net-ctrl: references/modules/local-l3-net-ctrl.md
       - local-vol-ctrl: references/modules/local-vol-ctrl.md

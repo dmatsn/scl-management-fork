@@ -36,11 +36,10 @@ let
     filter = "node-l2-net-api";
     modules = [ ../modules/node-l2-net-api.nix ];
   };
-  #compute-api-docs = pkgs.callPackage ./scl-module-to-markdown.nix {
-  #  groupFilter = "seven";
-  #  filter = "compute-api";
-  #  modules = [../modules/compute-api.nix ];
-  #};
+  compute-api-docs = pkgs.callPackage ./scl-module-to-markdown.nix {
+    filter = "computeApi";
+    modules = [ ../modules/compute-api.nix ];
+  };
 in
 
 stdenv.mkDerivation {
@@ -56,6 +55,7 @@ stdenv.mkDerivation {
     install -m 662 ${scl-local-vol-ctrl-docs} local-vol-ctrl.md
     install -m 662 ${scl-scheduler-ctrl-docs} scheduler-ctrl.md
     install -m 662 ${node-l2-net-api-docs} node-l2-net-api.md
+    install -m 662 ${compute-api-docs} compute-api.md
   '';
   #install -m 662 ${compute-api-docs} compute-api.md
   installPhase = ''
