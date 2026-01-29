@@ -19,7 +19,7 @@ header-includes: |
 
 !!! note "Assumed SCL architecture differs from current architecture"
 
-    The context of this document is the *envisioned, final architecture*. It differs from the [*current architecture*](../scl_management),
+    The context of this document is the *envisioned, final architecture*. It differs from the [*current architecture*](scl_management.md),
     as some key technologies, such as SmartNIC based network encryption, network storage,
     and lifecycle management, are not available, yet.
 

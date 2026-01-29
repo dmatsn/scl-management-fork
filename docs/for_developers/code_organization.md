@@ -42,4 +42,4 @@
 
 ## Rust code documentation
 
-Rust docs of the SCL are available in the [reference section](../../references/rust_api/scl_lib/).
+Rust docs of the SCL are available in the [reference section](../references/rust_api/scl_lib/index.html).

@@ -15,24 +15,24 @@ modules.
     that realises the Infrastructure Management API. The required OpenAPI Specification intended for
     this use case is available as `scl.ima-openapi`.
     - **MUST** be deployed with a properly configured IAM service that will be used by the
-    Infrastructure Management API to perform authorization checks. See [How-to configure Keycloak](../how_to_configure_keycloak/)
+    Infrastructure Management API to perform authorization checks. See [How-to configure Keycloak](how_to_configure_keycloak.md)
     as an example.
 
-Each service described in the [architecture section](../../architecture/scl_management/) can be
+Each service described in the [architecture section](../architecture/scl_management.md) can be
 instantiated via a dedicated module. All modules are documented in the reference section of the documentation.
 
-| Service               | Module Name                                                            | Note                                |
-|-----------------------|------------------------------------------------------------------------|-------------------------------------|
-| Compute API           | `scl.computeApi`                                                       | -                                   |
-| etcd                  | [`etcd`](https://search.nixos.org/options?query=services.etcd.)        | -                                   |
-| SCL API               | [`scl.api`](../../references/modules/api/)                             | -                                   |
-| L2 network controller | [`scl.local-l2-net-ctrl`](../../references/modules/local-l2-net-ctrl/) | -                                   |
-| L3 network controller | [`scl.local-l3-net-ctrl`](../../references/modules/local-l3-net-ctrl/) | -                                   |
-| Image registry        | [`scl.vm-image-registry`](../../references/modules/registry/)          | Don't use in production             |
-| Node L2 network API   | [`scl.node-l2-net-api`](../../references/modules/node-l2-net-api/)     | -                                   |
-| VM scheduler          | [`scl.scheduler-ctrl`](../../references/modules/scheduler-ctrl/)       | -                                   |
-| VM controller         | [`scl.vm-ctrl`](../../references/modules/vm-ctrl/)                     | -                                   |
-| Volume controller     | [`scl.local-vol-ctrl`](../../references/modules/local-vol-ctrl/)       | Deprecated and only for single-node |
+| Service               | Module Name                                                           | Note                                |
+|-----------------------|-----------------------------------------------------------------------|-------------------------------------|
+| Compute API           | [`scl.computeApi`](../references/modules/compute-api.md)              | -                                   |
+| etcd                  | [`etcd`](https://search.nixos.org/options?query=services.etcd.)       | -                                   |
+| SCL API               | [`scl.api`](../references/modules/api.md)                             | -                                   |
+| L2 network controller | [`scl.local-l2-net-ctrl`](../references/modules/local-l2-net-ctrl.md) | -                                   |
+| L3 network controller | [`scl.local-l3-net-ctrl`](../references/modules/local-l3-net-ctrl.md) | -                                   |
+| Image registry        | [`scl.vm-image-registry`](../references/modules/registry.md)          | Don't use in production             |
+| Node L2 network API   | [`scl.node-l2-net-api`](../references/modules/node-l2-net-api.md)     | -                                   |
+| VM scheduler          | [`scl.scheduler-ctrl`](../references/modules/scheduler-ctrl.md)       | -                                   |
+| VM controller         | [`scl.vm-ctrl`](../references/modules/vm-ctrl.md)                     | -                                   |
+| Volume controller     | [`scl.local-vol-ctrl`](../references/modules/local-vol-ctrl.md)       | Deprecated and only for single-node |
 
 !!! warning
 
@@ -42,10 +42,10 @@ instantiated via a dedicated module. All modules are documented in the reference
 
 `sclctl` is a CLI client for the SCL API. Operators are responsible for
 de/registering (compute) Nodes that are in turn used to run VMs. See
-the [`sclctl` reference](../../references/sclctl/) for configuration
+the [`sclctl` reference](../references/sclctl.md) for configuration
 instructions and examples.
 
 ## Troubleshoot
 
 Instructions about how to check the health of SCL components and introspect the
-state of the system is provided in the [tourbleshooting section](../troubleshooting/).
+state of the system is provided in the [tourbleshooting section](troubleshooting.md).

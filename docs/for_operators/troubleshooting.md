@@ -2,7 +2,7 @@
 
 ## Investigate API object health
 
-[`sclctl`](../../references/sclctl/) can be used to get a good understanding
+[`sclctl`](../references/sclctl.md) can be used to get a good understanding
 of what is going on.
 
 ### Check infrastructure information
@@ -14,7 +14,7 @@ of what is going on.
 ### Check object status information
 
 Most SCL Objects that users interact with expose `status` information
-written by controllers. The [OpenAPI reference](../../references/internal-openapi/)
+written by controllers. The [OpenAPI reference](../references/internal-openapi.md)
 provides detailed description of fields like `ControllerStatus`, `NodeStatus`,
 `VolumeStatus`, `RouterStatus`, and `VmStatus`. Status fields can be useful to
 answer questions such as:

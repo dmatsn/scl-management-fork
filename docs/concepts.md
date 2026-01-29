@@ -1,6 +1,6 @@
 # Concepts
 
-As mentioned in the [About section](../), the SCL is an IaaS system that
+As mentioned in the [About section](index.md), the SCL is an IaaS system that
 makes it possible to manage cloud resources in isolated environments.
 
 The SCL offers HTTP APIs that operators and end-users
@@ -10,7 +10,7 @@ Contexts, Volumes, Routers, and Virtual Machines, which are referred
 to as *SCL Objects*.
 
 The following subsections briefly describe what each SCL Object is about.
-Refer to the [SCL architecture documentation](../architecture/scl_management/)
+Refer to the [SCL architecture documentation](architecture/scl_management.md)
 for more details.
 
 ## SCL Objects relevant for end-users
