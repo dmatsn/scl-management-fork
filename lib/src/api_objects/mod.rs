@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::convert::TryFrom;
 use std::fmt::{Display, Formatter};
 use std::ops::Deref;
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 #[cfg(feature = "openapi")]
@@ -31,7 +32,8 @@ pub use virtual_machine::{
 };
 pub use volume::{derive_volume_file_path, Volume, VolumeStatus};
 
-static SCL_NAME_REGEX: &str = r"^[a-z]([0-9a-z-]*[0-9a-z])?$";
+static SCL_NAME_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z]([0-9a-z-]*[0-9a-z])?$").unwrap());
 
 /// Non-empty string consisting of lowercase alphanumeric characters as
 /// well as hyphens `-`. The name must start with a letter and must end
@@ -64,8 +66,7 @@ impl TryFrom<String> for SclName {
             ));
         }
 
-        let re = Regex::new(SCL_NAME_REGEX).unwrap(); // TODO lazy_static?
-        if re.is_match(&value) {
+        if SCL_NAME_REGEX.is_match(&value) {
             Ok(Self(value))
         } else {
             Err(Error::ParsingFailed(

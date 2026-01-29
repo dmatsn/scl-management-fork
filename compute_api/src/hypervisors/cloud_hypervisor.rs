@@ -181,7 +181,10 @@ impl CloudHypervisor {
 
         let mut netdevs: Vec<serde_json::Value> = Vec::new();
         for NetworkDevice::Tap(tap) in &vm_config.network_devices {
-            netdevs.push(serde_json::json!({ "tap": &tap.name }));
+            match &tap.mac {
+                None => netdevs.push(json!({ "tap": &tap.name })),
+                Some(mac) => netdevs.push(json!({ "tap": tap.name, "mac": &mac })),
+            };
         }
 
         json!({
@@ -398,8 +401,7 @@ impl Hypervisor for CloudHypervisor {
         // Make sure the network namespace exists.
         for net_dev in &vm_config.network_devices {
             if let NetworkDevice::Tap(TapNetDevice {
-                name: _,
-                netns: Some(netns),
+                netns: Some(netns), ..
             }) = net_dev
             {
                 let _ = ip_netns::create_network_namespace_and_enable_lo(run_command, netns);
@@ -550,7 +552,7 @@ impl Hypervisor for CloudHypervisor {
 mod test {
     use super::*;
 
-    use crate::dto::TapNetDevice;
+    use crate::dto::{MacAddress, TapNetDevice};
     use crate::volumes;
 
     fn vm_config() -> VmConfig {
@@ -563,7 +565,7 @@ mod test {
             ],
             network_devices: vec![NetworkDevice::Tap(TapNetDevice {
                 name: "tapvm01".to_string(),
-                netns: None,
+                ..Default::default()
             })],
             target_state: TargetVmStatus::Running,
         }
@@ -606,17 +608,66 @@ mod test {
         };
 
         let hv = CloudHypervisor::new(&hv_config, vol_manager("/run/compute-api/volumes"));
-        let disk_paths: Vec<_> = vm_config()
+
+        let mut config = vm_config();
+        let disk_paths: Vec<_> = config
             .block_devices
             .iter()
             .map(|u| hv.volume_manager.get_volume_file_path(u))
             .collect();
-        let vm_create_body = r#"{"console":{"mode":"Off"},"cpus":{"boot_vcpus":1,"max_vcpus":1},"disks":[{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume","readonly":false},{"path":"/run/compute-api/volumes/00000000-0000-0000-0000-000000000002/volume","readonly":false}],"memory":{"size":4294967296},"net":[{"tap":"tapvm01"}],"payload":{"cmdline":"console=ttyS0","kernel":"./hypervisor-fw"},"serial":{"mode":"Tty"}}"#;
 
+        let expected_vm_create_body = r#"
+        {
+            "console": {
+                "mode": "Off"
+            },
+            "cpus": {
+                "boot_vcpus": 1,
+                "max_vcpus": 1
+            },
+            "disks": [
+                {
+                    "path": "/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume",
+                    "readonly": false
+                },
+                {
+                    "path": "/run/compute-api/volumes/00000000-0000-0000-0000-000000000002/volume",
+                    "readonly": false
+                }
+            ],
+            "memory": {
+                "size": 4294967296
+            },
+            "net": [
+                {
+                    "tap": "tapvm01"
+                }
+            ],
+            "payload": {
+                "cmdline": "console=ttyS0",
+                "kernel": "./hypervisor-fw"
+            },
+            "serial": {
+                "mode": "Tty"
+            }
+        }
+        "#;
+        let mut expected_json: Value = serde_json::from_str(expected_vm_create_body).unwrap();
         assert_eq!(
-            hv.vm_create_body_from_config(&vm_config(), disk_paths)
-                .to_string(),
-            vm_create_body
+            hv.vm_create_body_from_config(&config, disk_paths.clone()),
+            expected_json
+        );
+
+        // Specify a mac address for the tap device.
+        config.network_devices = vec![NetworkDevice::Tap(TapNetDevice {
+            name: "tapvm01".to_string(),
+            netns: None,
+            mac: Some(MacAddress::try_from("50:52:54:43:4c:30").unwrap()),
+        })];
+        expected_json["net"][0]["mac"] = "50:52:54:43:4c:30".into();
+        assert_eq!(
+            hv.vm_create_body_from_config(&config, disk_paths.clone()),
+            expected_json
         );
     }
 }

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::fmt::{Display, Formatter};
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use uuid::Uuid;
+
+static MAC_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$").unwrap());
 
 /// Represents a VM object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
@@ -57,6 +63,55 @@ pub enum TargetVmStatus {
 
     /// The VM should be stopped.
     Stopped,
+}
+
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
+#[cfg_attr(feature = "openapi", aide(output))]
+#[serde(rename_all = "snake_case")]
+#[serde(try_from = "String")]
+pub struct MacAddress(
+    #[cfg_attr(feature = "json-schema", validate(length(min = 17, max = 17)))]
+    #[cfg_attr(feature = "json-schema", validate(regex(path = "MAC_REGEX")))]
+    String,
+);
+
+impl TryFrom<&str> for MacAddress {
+    type Error = &'static str;
+
+    fn try_from(s: &str) -> Result<Self, &'static str> {
+        if !MAC_REGEX.is_match(s) {
+            return Err("Invalid MAC address format");
+        }
+
+        if s.to_lowercase() == "ff:ff:ff:ff:ff:ff" || s == "00:00:00:00:00:00" {
+            return Err("Invalid MAC address: broadcast or all-zero addresses are not supported");
+        }
+
+        let first_octet =
+            u8::from_str_radix(&s[0..2], 16).map_err(|_| "Invalid MAC address format")?;
+
+        if (first_octet & 0x01) == 1 {
+            return Err("Invalid MAC address: multicast addresses are not supported");
+        }
+
+        Ok(MacAddress(s.to_string()))
+    }
+}
+
+impl TryFrom<String> for MacAddress {
+    type Error = &'static str;
+
+    fn try_from(s: String) -> Result<Self, &'static str> {
+        MacAddress::try_from(s.as_str())
+    }
+}
+
+impl Display for MacAddress {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
 }
 
 /// Volume of the ComputeAPI.
@@ -128,6 +183,10 @@ pub struct TapNetDevice {
     pub name: String,
     #[serde(default)]
     pub netns: Option<String>,
+
+    /// Guest-side MAC address.
+    #[serde(default)]
+    pub mac: Option<MacAddress>,
 }
 
 /// Represents a Volume object of the ComputeAPI.
@@ -164,4 +223,23 @@ pub struct UuidParameter {
 pub struct UuidQuery {
     /// UUID of the Volume.
     pub uuid: Option<Uuid>,
+}
+
+#[cfg(test)]
+mod test {
+    use super::MacAddress;
+
+    #[test]
+    fn mac_address_parsing() {
+        assert!(MacAddress::try_from("52:54:00:aa:bb").is_err()); // Too short.
+        assert!(MacAddress::try_from("52-54-00-aa-bb-cc").is_err()); // Wrong separator.
+        assert!(MacAddress::try_from("52:54:00:aa:bb:wz").is_err()); // Invalid chars.
+        assert!(MacAddress::try_from("52:54:00:aa:bb:cc:01").is_err()); // Too long.
+        assert!(MacAddress::try_from("ff:ff:ff:ff:ff:ff").is_err()); // Broadcast.
+        assert!(MacAddress::try_from("00:00:00:00:00:00").is_err()); // All-zero.
+        assert!(MacAddress::try_from("01:00:5e:00:00:01").is_err()); // Multicast.
+
+        assert!(MacAddress::try_from("50:52:54:43:4c:30").is_ok());
+        assert!(MacAddress::try_from("52:54:00:aa:bb:cc").is_ok());
+    }
 }
