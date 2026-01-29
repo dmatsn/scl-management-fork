@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 pub mod api;
-mod dto;
+pub mod dto;
 pub mod hypervisors;
 pub mod volumes;
 
