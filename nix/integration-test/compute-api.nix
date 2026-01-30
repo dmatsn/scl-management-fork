@@ -23,6 +23,7 @@
 
   testScript = ''
     import json
+    import time
 
     # CURL command constants
     CURL_BODY = "curl -s"
@@ -289,6 +290,25 @@
     assert status == '200'
     vm = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}"))
     assert vm['status'] == 'stopped'
+
+    prepare_tap_interface()
+
+    print("Start the VM again")
+    status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/start")
+    assert status == '200'
+
+    print("Access the VM via SSH again")
+    computeApi.wait_until_succeeds(
+      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
+    )
+
+    print("Shutdown the VM gracefully")
+    status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/shutdown")
+    assert status == '200'
+
+    print("Wait until the VM actually stopped")
+    while "running" in json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/vms/{VM_UUID}"))['status']:
+      time.sleep(3)
 
     print("Delete the VM")
     status = computeApi.succeed(

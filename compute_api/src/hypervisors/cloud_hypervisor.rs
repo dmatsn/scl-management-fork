@@ -546,6 +546,25 @@ impl Hypervisor for CloudHypervisor {
         info!("PUT: vm.shutdown() => {:?}", resp);
         Ok(())
     }
+
+    async fn vm_graceful_shutdown(&self, uuid: &Uuid) -> Result<()> {
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Stopped {
+            vm_config.target_state = TargetVmStatus::Stopped;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already stopped.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Stopped {
+            return Ok(());
+        }
+
+        let mut socket = self.vmm_connect(uuid)?;
+        let resp = simple_api_command(&mut socket, "PUT", "vm.power-button", None)?;
+        info!("PUT: vm.power-button() => {:?}", resp);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

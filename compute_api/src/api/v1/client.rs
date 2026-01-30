@@ -145,6 +145,15 @@ impl ComputeApiClient {
         Ok(())
     }
 
+    /// Gracefully stops a [Vm] by its [Uuid].
+    pub async fn shutdown_vm(&self, url: &str, uuid: &Uuid) -> Result<()> {
+        let url = format!("{}{}/vms/{}/shutdown", url, self.base_path, uuid);
+        debug!("PUT {}", url);
+        self.client.put(url).send().await?.error_for_status()?;
+
+        Ok(())
+    }
+
     /// Deletes the [Vm] by its [Uuid].
     pub async fn delete_vm(&self, url: &str, uuid: &Uuid) -> Result<()> {
         let url = format!("{}{}/vms/{}", url, self.base_path, uuid);

@@ -40,6 +40,9 @@ pub trait Hypervisor: Send + Sync {
 
     /// Wraps all I/O operations required to stop a [Vm] based on the UUID.
     async fn vm_stop(&self, uuid: &Uuid) -> Result<()>;
+
+    /// Wraps all I/O operations required to stop a [Vm] gracefully based on the UUID.
+    async fn vm_graceful_shutdown(&self, uuid: &Uuid) -> Result<()>;
 }
 
 /// Spawns a detached process within a network namespace and returns the child.
