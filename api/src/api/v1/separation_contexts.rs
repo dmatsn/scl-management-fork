@@ -7,8 +7,7 @@ use aide::transform::{TransformOperation, TransformPathItem};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
-use axum::routing::get;
-use axum::{body::Body, Json};
+use axum::Json;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -19,7 +18,9 @@ use crate::api::v1::request_params::separation_contexts::ParamsScName;
 use crate::api::v1::response::{
     AcceptedResponse, CreatedResponse, ErrorResponse, NoContentResponse, OkResponse,
 };
-use crate::api::v1::{response, validate_url_name_or_sc_parameters, watch_db_resource};
+use crate::api::v1::{
+    response, validate_url_name_or_sc_parameters, watch_db_resource, SclEventStream,
+};
 use crate::api::ServerState;
 use crate::db::{Database, SynchronizedAccess};
 use crate::register_scl_route;
@@ -39,7 +40,9 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Put => update_sc, docs_update_sc
     ]);
 
-    router = router.route("/watch/scs", get(watch_scs));
+    register_scl_route!(router, "/watch/scs", docs_sc_api, [
+        HttpMethod::Get => watch_scs, docs_watch_scs
+    ]);
 
     router
 }
@@ -134,8 +137,14 @@ fn docs_update_sc(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_scs(State(state): State<Arc<ServerState>>) -> Body {
+async fn watch_scs(State(state): State<Arc<ServerState>>) -> SclEventStream {
     watch_db_resource::<SeparationContext>(state).await
+}
+
+#[cfg(feature = "openapi")]
+fn docs_watch_scs(op: TransformOperation) -> TransformOperation {
+    op.summary("Receive a stream of separation context changes")
+        .response::<{ OK.0 }, Json<scl_lib::api_objects::SclEvent<SeparationContext>>>()
 }
 
 #[cfg(test)]

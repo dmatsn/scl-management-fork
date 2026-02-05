@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use axum::body::Body;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -280,7 +281,16 @@ fn validate_url_name_or_sc_parameters<'a, T: SclObject>(
     }
 }
 
-pub async fn watch_db_resource<'db, 't: 'db, T>(state: Arc<ServerState>) -> Body
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
+pub struct SclEventStream(Body);
+
+impl IntoResponse for SclEventStream {
+    fn into_response(self) -> Response {
+        self.0.into_response()
+    }
+}
+
+pub async fn watch_db_resource<'db, 't: 'db, T>(state: Arc<ServerState>) -> SclEventStream
 where
     T: SynchronizedAccess<'db, 't, T> + SclObject + Send + Sync + 'static,
 {
@@ -304,7 +314,8 @@ where
         }
     });
 
-    Body::from_stream(ReceiverStream::new(rx))
+    let body = Body::from_stream(ReceiverStream::new(rx));
+    SclEventStream(body)
 }
 
 #[cfg(test)]

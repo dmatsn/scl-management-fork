@@ -7,8 +7,7 @@ use aide::transform::{TransformOperation, TransformPathItem};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
-use axum::routing::get;
-use axum::{body::Body, Json};
+use axum::Json;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -16,7 +15,9 @@ use node_lib::register_documented_route;
 use scl_lib::api_objects::{Node, SclObject};
 
 use crate::api::v1::response::{AcceptedResponse, CreatedResponse, NoContentResponse, OkResponse};
-use crate::api::v1::{response, validate_url_name_or_sc_parameters, watch_db_resource};
+use crate::api::v1::{
+    response, validate_url_name_or_sc_parameters, watch_db_resource, SclEventStream,
+};
 use crate::api::ServerState;
 use crate::db::SynchronizedAccess;
 
@@ -39,7 +40,9 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Put => update_node, docs_update_node
     ]);
 
-    router = router.route("/watch/nodes", get(watch_nodes));
+    register_scl_route!(router, "/watch/nodes", docs_nodes_api, [
+        HttpMethod::Get => watch_nodes, docs_watch_nodes
+    ]);
 
     router
 }
@@ -121,8 +124,14 @@ fn docs_update_node(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_nodes(State(state): State<Arc<ServerState>>) -> Body {
+async fn watch_nodes(State(state): State<Arc<ServerState>>) -> SclEventStream {
     watch_db_resource::<Node>(state).await
+}
+
+#[cfg(feature = "openapi")]
+fn docs_watch_nodes(op: TransformOperation) -> TransformOperation {
+    op.summary("Receive a stream of node changes")
+        .response::<{ OK.0 }, Json<scl_lib::api_objects::SclEvent<Node>>>()
 }
 
 #[cfg(test)]

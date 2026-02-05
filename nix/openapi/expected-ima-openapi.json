@@ -6,6 +6,106 @@
     "tile": "im-api"
   },
   "paths": {
+    "/api/v1/watch/controllers": {
+      "get": {
+        "tags": [
+          "Controllers"
+        ],
+        "summary": "Receive a stream of controller changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_Controller"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/nodes": {
+      "get": {
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "Receive a stream of node changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_Node"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scs/{sc_name}/routers": {
       "get": {
         "tags": [
@@ -367,6 +467,56 @@
         }
       }
     },
+    "/api/v1/watch/routers": {
+      "get": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "Receive a stream of router changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_Router"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scs/{sc_name}": {
       "get": {
         "tags": [
@@ -393,6 +543,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SeparationContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/scs": {
+      "get": {
+        "tags": [
+          "Separation Contexts (SCs)"
+        ],
+        "summary": "Receive a stream of separation context changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_SeparationContext"
                 }
               }
             }
@@ -757,6 +957,56 @@
         "responses": {
           "202": {
             "description": "Accepted"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/vms": {
+      "get": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "Receive a stream of VM changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_VirtualMachine"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request",
@@ -1204,6 +1454,56 @@
           }
         }
       }
+    },
+    "/api/v1/watch/volumes": {
+      "get": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "Receive a stream of volume changes",
+        "responses": {
+          "200": {
+            "description": "Common event classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclEvent_for_Volume"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1341,6 +1641,63 @@
           "message"
         ]
       },
+      "SclEvent_for_Controller": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/Controller"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/Controller"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/Controller"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "Resources": {
         "type": "object",
         "properties": {
@@ -1366,6 +1723,63 @@
       "Url": {
         "type": "string",
         "format": "uri"
+      },
+      "SclEvent_for_Node": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/Node"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/Node"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/Node"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "Router": {
         "type": "object",
@@ -1544,6 +1958,63 @@
           "name"
         ]
       },
+      "SclEvent_for_Router": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/Router"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/Router"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/Router"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "SeparationContext": {
         "type": "object",
         "properties": {
@@ -1589,6 +2060,63 @@
         "format": "uint16",
         "minimum": 1,
         "maximum": 4094
+      },
+      "SclEvent_for_SeparationContext": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/SeparationContext"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/SeparationContext"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/SeparationContext"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "VirtualMachine": {
         "type": "object",
@@ -1885,6 +2413,63 @@
           "name"
         ]
       },
+      "SclEvent_for_VirtualMachine": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/VirtualMachine"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/VirtualMachine"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/VirtualMachine"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "Volume": {
         "type": "object",
         "properties": {
@@ -1994,6 +2579,63 @@
         "required": [
           "sc_name",
           "name"
+        ]
+      },
+      "SclEvent_for_Volume": {
+        "description": "Common event classification",
+        "oneOf": [
+          {
+            "description": "A new `SclObject` has been created. The payload will contain the new object data.",
+            "type": "object",
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/Volume"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been updated. The payload will contain the new object state.",
+            "type": "object",
+            "properties": {
+              "updated": {
+                "$ref": "#/components/schemas/Volume"
+              }
+            },
+            "required": [
+              "updated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "An `SclObject` has been deleted. The payload will contain the last version of the object.",
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "$ref": "#/components/schemas/Volume"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Non `SclObject` related general information. The payload contains an informative message.",
+            "type": "object",
+            "properties": {
+              "info": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "info"
+            ],
+            "additionalProperties": false
+          }
         ]
       }
     }

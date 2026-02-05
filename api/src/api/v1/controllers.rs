@@ -7,8 +7,7 @@ use aide::transform::{TransformOperation, TransformPathItem};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
-use axum::routing::get;
-use axum::{body::Body, Json};
+use axum::Json;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -17,7 +16,9 @@ use scl_lib::api_objects::{Controller, SclObject};
 
 use crate::api::v1::request_params::controllers::ParamsControllerName;
 use crate::api::v1::response::{AcceptedResponse, CreatedResponse, NoContentResponse, OkResponse};
-use crate::api::v1::{response, validate_url_name_or_sc_parameters, watch_db_resource};
+use crate::api::v1::{
+    response, validate_url_name_or_sc_parameters, watch_db_resource, SclEventStream,
+};
 use crate::api::ServerState;
 use crate::db::SynchronizedAccess;
 use crate::register_scl_route;
@@ -37,7 +38,9 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Put => update_controller, docs_update_controller
     ]);
 
-    router = router.route("/watch/controllers", get(watch_controllers));
+    register_scl_route!(router, "/watch/controllers", docs_controllers_api, [
+        HttpMethod::Get => watch_controllers, docs_watch_controllers
+    ]);
 
     router
 }
@@ -119,8 +122,14 @@ fn docs_update_controller(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_controllers(State(state): State<Arc<ServerState>>) -> Body {
+async fn watch_controllers(State(state): State<Arc<ServerState>>) -> SclEventStream {
     watch_db_resource::<Controller>(state).await
+}
+
+#[cfg(feature = "openapi")]
+fn docs_watch_controllers(op: TransformOperation) -> TransformOperation {
+    op.summary("Receive a stream of controller changes")
+        .response::<{ OK.0 }, Json<scl_lib::api_objects::SclEvent<Controller>>>()
 }
 
 #[cfg(test)]
