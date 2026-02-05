@@ -140,6 +140,7 @@ impl SclApiServer {
             let tls_config = self.config.tls.ok_or(ApiBuilderError::ServerExecution(
                 "No TLS configuration".into(),
             ))?;
+
             let server_config = server::build_tls_server_config(
                 &TlsConfig {
                     ca_cert: tls_config.mutual.ca_certs,
@@ -152,7 +153,6 @@ impl SclApiServer {
             .map_err(ApiBuilderError::ServerExecution)?;
 
             let rustls_config = RustlsConfig::from_config(Arc::new(server_config));
-
             axum_server::bind_rustls(server_url, rustls_config)
                 .handle(shutdown_handle)
                 .serve(router.into_make_service())
@@ -165,7 +165,7 @@ impl SclApiServer {
 }
 
 async fn shutdown_handler(
-    handle: axum_server::Handle,
+    handle: axum_server::Handle<SocketAddr>,
     shutdown_hook_sender: watch::Sender<()>,
 ) -> Result<(), watch::error::SendError<()>> {
     match tokio::signal::ctrl_c().await {

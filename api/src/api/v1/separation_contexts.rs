@@ -8,8 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
 use axum::routing::get;
-use axum::{body::StreamBody, Json};
-use futures::Stream;
+use axum::{body::Body, Json};
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -34,7 +33,7 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Post => create_sc, docs_create_sc
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name", docs_sc_api, [
+    register_scl_route!(router, "/scs/{sc_name}", docs_sc_api, [
         HttpMethod::Get => get_sc, docs_get_sc
         HttpMethod::Delete => delete_sc, docs_delete_sc
         HttpMethod::Put => update_sc, docs_update_sc
@@ -135,9 +134,7 @@ fn docs_update_sc(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_scs(
-    State(state): State<Arc<ServerState>>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>> {
+async fn watch_scs(State(state): State<Arc<ServerState>>) -> Body {
     watch_db_resource::<SeparationContext>(state).await
 }
 

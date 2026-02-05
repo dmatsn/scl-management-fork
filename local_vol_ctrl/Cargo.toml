@@ -11,7 +11,7 @@ edition.workspace = true
 [dependencies]
 figment = { workspace = true }
 log = { workspace = true }
-reqwest = { workspace = true, features = ["rustls-tls"] }
+reqwest = { workspace = true, features = ["rustls"] }
 scl-lib = { version = "0.1", path = "../lib", features = ["single-node-utils"] }
 serde = { version = "1.0" }
 simple_logger = { workspace = true }

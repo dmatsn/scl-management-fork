@@ -9,9 +9,10 @@ mod server {
     use crate::api::v1::AppState;
     #[cfg(feature = "openapi")]
     use aide::{openapi::OpenApi, transform::TransformOpenApi};
-    use axum_server::Handle;
+    use axum::serve;
     use node_lib::aide_helpers::router::RouterType;
-    use std::{net::SocketAddr, time::Duration};
+    use std::net::SocketAddr;
+    use tokio::net::TcpListener;
     use tracing::log::{error, info};
 
     use super::config;
@@ -32,38 +33,43 @@ mod server {
         }
 
         /// Captures SIGTERM signals, closes all open connections and terminates the server.
-        async fn shutdown_handler(handle: Handle) {
+        async fn shutdown_handler() {
             if let Err(err) = tokio::signal::ctrl_c().await {
                 error!("Unable to listen for shutdown signal: {}", err);
             }
 
-            info!("Sending graceful shutdown signal with a timeout of 5s.");
-            handle.graceful_shutdown(Some(Duration::from_secs(5)));
+            info!("Shutdown signal received, starting graceful shutdown");
         }
 
+        #[cfg(not(feature = "openapi"))]
         /// Attaches the provided routes to the HTTP server and executes it.
         ///
         /// This function only returns in the case of an error or when the server is terminated.
         pub async fn start(self, router: RouterType<()>) -> Result<(), String> {
-            let shutdown_handle = Handle::new();
-            // Spawn a task to gracefully shutdown server.
-            tokio::spawn(Self::shutdown_handler(shutdown_handle.clone()));
-
             info!("Start listening on '{}'.", self.address);
-            axum_server::bind(self.address)
-                .handle(shutdown_handle)
-                .serve(router.into_make_service())
+            let listener = TcpListener::bind(self.address)
+                .await
+                .map_err(|e| format!("Failed to bind to port: {}", e))?;
+
+            serve(listener, router)
+                .with_graceful_shutdown(Self::shutdown_handler())
                 .await
                 .map_err(|e| e.to_string())?;
 
-            info!("Server is shut down.");
+            info!("Server is shutting down.");
+            Ok(())
+        }
+
+        #[cfg(feature = "openapi")]
+        pub async fn start(self, router: RouterType<()>) -> Result<(), String> {
+            error!("Server cannot run with openapi flags.");
             Ok(())
         }
 
         #[cfg(feature = "openapi")]
         /// Derives the OpenAPI specification of the [`ComputeApiServer`] in JSON.
         pub fn derive_openapi() -> Result<String, String> {
-            aide::gen::extract_schemas(true);
+            aide::generate::extract_schemas(true);
             let mut api = OpenApi::default();
             let app_state = AppState::from_config(&config::Config::default());
             let router = super::v1::router(app_state);

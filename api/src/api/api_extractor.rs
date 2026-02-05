@@ -49,7 +49,7 @@ fn prepare_router(srv_state: Arc<ServerState>) -> RouterType<()> {
 
 #[cfg(feature = "openapi")]
 fn prepare_router_and_openapi(srv_state: Arc<ServerState>) -> (Router, OpenApi) {
-    aide::gen::extract_schemas(true);
+    aide::generate::extract_schemas(true);
     let mut api = OpenApi::default();
     let router = prepare_router(srv_state)
         .route("/openapi.json", get(serve_api))

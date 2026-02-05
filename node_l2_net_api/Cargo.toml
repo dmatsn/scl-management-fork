@@ -28,7 +28,6 @@ openapi = [ "aide", "clap", "node-lib/openapi", "schemars", "scl-lib/openapi"]
 [dependencies]
 aide = { workspace = true, optional = true }
 axum = { workspace = true }
-axum-server = "0.5.1"
 clap = { workspace = true, optional = true }
 figment = { workspace = true }
 log = { workspace = true }
@@ -38,5 +37,5 @@ scl-lib = { version = "0.1", path = "../lib" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
-tower-http = { version = "0.4.0", features = ["trace"] }
+tower-http = { version = "0.6", features = ["trace"] }
 tracing-subscriber = { workspace = true }

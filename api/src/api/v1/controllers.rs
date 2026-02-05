@@ -8,8 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
 use axum::routing::get;
-use axum::{body::StreamBody, Json};
-use futures::Stream;
+use axum::{body::Body, Json};
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -32,7 +31,7 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Post => create_controller, docs_create_controller
     ]);
 
-    register_scl_route!(router, "/controllers/:name", docs_controllers_api, [
+    register_scl_route!(router, "/controllers/{name}", docs_controllers_api, [
         HttpMethod::Get => get_controller, docs_get_controller
         HttpMethod::Delete => delete_controller, docs_delete_controller
         HttpMethod::Put => update_controller, docs_update_controller
@@ -120,9 +119,7 @@ fn docs_update_controller(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_controllers(
-    State(state): State<Arc<ServerState>>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>> {
+async fn watch_controllers(State(state): State<Arc<ServerState>>) -> Body {
     watch_db_resource::<Controller>(state).await
 }
 

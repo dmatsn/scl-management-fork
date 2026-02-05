@@ -1,54 +1,1229 @@
 {
+  "openapi": "3.1.0",
+  "info": {
+    "title": "scl-api",
+    "version": "0.1.0",
+    "tile": "im-api"
+  },
+  "paths": {
+    "/api/v1/scs/{sc_name}/routers": {
+      "get": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "List all routers of the specified SC",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Router"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "Create router",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Router"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Router"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}/routers/{name}": {
+      "get": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "Show a single router",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The router identifier.",
+            "required": true,
+            "schema": {
+              "description": "The router identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Router"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "Update router",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The router identifier.",
+            "required": true,
+            "schema": {
+              "description": "The router identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Router"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Routers"
+        ],
+        "summary": "Mark router for deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The router identifier.",
+            "required": true,
+            "schema": {
+              "description": "The router identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}": {
+      "get": {
+        "tags": [
+          "Separation Contexts (SCs)"
+        ],
+        "summary": "Show a single SC",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeparationContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}/vms": {
+      "get": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "List all VMs of the specified SC",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VirtualMachine"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "Create VM",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtualMachine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VirtualMachine"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}/vms/{name}": {
+      "get": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "Show a single VM",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The virtual machine identifier.",
+            "required": true,
+            "schema": {
+              "description": "The virtual machine identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VirtualMachine"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "Update VM",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The virtual machine identifier.",
+            "required": true,
+            "schema": {
+              "description": "The virtual machine identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtualMachine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Virtual Machines (VMs)"
+        ],
+        "summary": "Mark VM for deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The virtual machine identifier.",
+            "required": true,
+            "schema": {
+              "description": "The virtual machine identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/volumes": {
+      "get": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "List all volumes of all SCs",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Volume"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}/volumes": {
+      "get": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "List all volumes of the specified SC",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Volume"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "Create volume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Volume"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Volume"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scs/{sc_name}/volumes/{name}": {
+      "get": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "Show a single volume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The volume identifier.",
+            "required": true,
+            "schema": {
+              "description": "The volume identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Volume"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "Update volume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The volume identifier.",
+            "required": true,
+            "schema": {
+              "description": "The volume identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Volume"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Volumes"
+        ],
+        "summary": "Mark volume for deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sc_name",
+            "description": "The separation context identifier.",
+            "required": true,
+            "schema": {
+              "description": "The separation context identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "description": "The volume identifier.",
+            "required": true,
+            "schema": {
+              "description": "The volume identifier.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SclInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "components": {
     "schemas": {
-      "AssignedDeviceNames": {
-        "properties": {
-          "vethNameInGatewayNetns": {
-            "description": "Network device name of the veth device in the gateway netns.",
-            "type": "string"
-          },
-          "vethNameInScNetns": {
-            "description": "Network device name of the veth device in the SC specific netns.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "vethNameInGatewayNetns",
-          "vethNameInScNetns"
-        ],
-        "type": "object"
-      },
-      "BootVolume": {
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "volume": {
-                "$ref": "#/components/schemas/SclName"
-              }
-            },
-            "required": [
-              "volume"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "local": {
-                "$ref": "#/components/schemas/LocalStorage"
-              }
-            },
-            "required": [
-              "local"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "Controller": {
+        "type": "object",
         "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SclName"
+          },
+          "resourceVersion": {
+            "default": 1,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVersion"
+              }
+            ]
+          },
           "deletionMark": {
+            "description": "Will be set by the SCL API after it has received a delete request.\n Controllers will clean up related resources before the actual delete\n is performed.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeletionMark"
@@ -57,36 +1232,44 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Will be set by the SCL API after it has received a delete request. Controllers will clean up related resources before the actual delete is performed."
+            "default": null
           },
           "kind": {
             "$ref": "#/components/schemas/ControllerKind"
           },
-          "name": {
-            "$ref": "#/components/schemas/SclName"
-          },
-          "resourceVersion": {
-            "$ref": "#/components/schemas/ResourceVersion",
-            "default": 1
-          },
           "status": {
-            "$ref": "#/components/schemas/ControllerStatus",
+            "description": "Latest status of the controller. Does not need to be specified by the user when\n creating (POST), as it is initialized with the default values.",
             "default": {
-              "alive": false,
-              "lastInteraction": ""
+              "lastInteraction": "",
+              "alive": false
             },
-            "description": "Latest status of the controller. Does not need to be specified by the user when creating (POST), as it is initialized with the default values."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ControllerStatus"
+              }
+            ]
           }
         },
         "required": [
-          "kind",
-          "name"
-        ],
-        "type": "object"
+          "name",
+          "kind"
+        ]
+      },
+      "SclName": {
+        "description": "Non-empty string consisting of lowercase alphanumeric characters as\n well as hyphens `-`. The name must start with a letter and must end\n with an alphanumeric character The length must not exceed 63. This\n way, `SclNames` can be used as DNS label names as specified in\n [RFC 1035](https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.1).",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 63,
+        "pattern": "^[a-z]([0-9a-z-]*[0-9a-z])?$"
+      },
+      "ResourceVersion": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 1
       },
       "DeletionMark": {
         "description": "Indicates an on-going deletion process.",
+        "type": "object",
         "properties": {
           "finalizers": {
             "$ref": "#/components/schemas/Finalizers"
@@ -94,213 +1277,112 @@
         },
         "required": [
           "finalizers"
-        ],
-        "type": "object"
-      },
-      "FinalizerId": {
-        "description": "Indicates that certain work needs to be done by controllers before an [SclObject] can be safely (proper shutdown, no dangling references) deleted. Since SclObjects reference parent / owner SclObjects via [SclName]s, the work indicated by [FinalizerId] mainly affects children objects of a SclObject.",
-        "oneOf": [
-          {
-            "description": "All dependent VM API objects need to be removed before the referenced API object (depending on the case the [SeparationContext], [Node] on which the VM is running or VM [Volume]) may be deleted.",
-            "enum": [
-              "forceRemoveVMs"
-            ],
-            "type": "string"
-          },
-          {
-            "description": "All dependent Volume API objects need to be removed before the parent [SeparationContext] API object may be removed.",
-            "enum": [
-              "forceRemoveVolumes"
-            ],
-            "type": "string"
-          },
-          {
-            "description": "All dependent Router API objects need to be removed before the parent [SeparationContext] API object may be removed.",
-            "enum": [
-              "forceRemoveRouters"
-            ],
-            "type": "string"
-          },
-          {
-            "description": "Network infrastructure related to the [SclObject] (e.g., network namespaces and bridge devices for [SeparationContext]s, tap devices for [VirtualMachine]s) needs to be removed up before the SclObject may be removed.",
-            "enum": [
-              "cleanUpNetworkInfrastructure"
-            ],
-            "type": "string"
-          },
-          {
-            "description": "Local volume state needs to be removed before the [Volume] API object may be deleted.",
-            "enum": [
-              "cleanUpVolumeState"
-            ],
-            "type": "string"
-          },
-          {
-            "description": "The VM needs to be removed.",
-            "enum": [
-              "removeVm"
-            ],
-            "type": "string"
-          }
         ]
       },
       "Finalizers": {
-        "description": "A sequence of [FinalizerId]s that should be processed in the right order, one by one. Deletion may performed only if there is no FinalizerId left to process.\n\nSimilar to a Stack except that no new elements can be pushed to the data structure after it has been created.\n\n# Examples\n\n``` use scl_lib::api_objects::{Finalizers, FinalizerId::*}; let fs = vec![ForceRemoveVMs, ForceRemoveVolumes]; let mut finalizers = Finalizers::from(fs); assert_eq!(finalizers.take_next_finalizer(), Some(ForceRemoveVMs)); assert_eq!(finalizers.next_finalizer(), Some(&ForceRemoveVolumes)); let _ = finalizers.take_next_finalizer(); assert!(finalizers.may_be_deleted()); ```",
+        "description": "A sequence of [FinalizerId]s that should be processed in the right order,\n one by one. Deletion may performed only if there is no FinalizerId left\n to process.\n\n Similar to a Stack except that no new elements can be pushed to the data\n structure after it has been created.\n\n # Examples\n\n ```\n use scl_lib::api_objects::{Finalizers, FinalizerId::*};\n let fs = vec![ForceRemoveVMs, ForceRemoveVolumes];\n let mut finalizers = Finalizers::from(fs);\n assert_eq!(finalizers.take_next_finalizer(), Some(ForceRemoveVMs));\n assert_eq!(finalizers.next_finalizer(), Some(&ForceRemoveVolumes));\n let _ = finalizers.take_next_finalizer();\n assert!(finalizers.may_be_deleted());\n ```",
+        "type": "object",
         "properties": {
           "inner": {
+            "type": "array",
             "items": {
               "$ref": "#/components/schemas/FinalizerId"
-            },
-            "type": "array"
+            }
           }
         },
         "required": [
           "inner"
-        ],
-        "type": "object"
+        ]
       },
-      "ForwardedPort": {
-        "properties": {
-          "dstIp": {
-            "format": "ipv4",
-            "type": "string"
+      "FinalizerId": {
+        "description": "Indicates that certain work needs to be done by controllers before\n an [SclObject] can be safely (proper shutdown, no dangling references)\n deleted. Since SclObjects reference parent / owner SclObjects via\n [SclName]s, the work indicated by [FinalizerId] mainly affects children\n objects of a SclObject.",
+        "oneOf": [
+          {
+            "description": "All dependent VM API objects need to be removed before the referenced\n API object (depending on the case the [SeparationContext], [Node] on\n which the VM is running or VM [Volume]) may be deleted.",
+            "type": "string",
+            "const": "forceRemoveVMs"
           },
-          "dstPort": {
-            "format": "uint16",
-            "minimum": 0.0,
-            "type": "integer"
+          {
+            "description": "All dependent Volume API objects need to be removed before the parent\n [SeparationContext] API object may be removed.",
+            "type": "string",
+            "const": "forceRemoveVolumes"
           },
-          "srcPort": {
-            "format": "uint16",
-            "minimum": 0.0,
-            "type": "integer"
+          {
+            "description": "All dependent Router API objects need to be removed before the parent\n [SeparationContext] API object may be removed.",
+            "type": "string",
+            "const": "forceRemoveRouters"
+          },
+          {
+            "description": "Network infrastructure related to the [SclObject] (e.g., network\n namespaces and bridge devices for [SeparationContext]s, tap devices for\n [VirtualMachine]s) needs to be removed up before the SclObject may be\n removed.",
+            "type": "string",
+            "const": "cleanUpNetworkInfrastructure"
+          },
+          {
+            "description": "Local volume state needs to be removed before the [Volume] API object may\n be deleted.",
+            "type": "string",
+            "const": "cleanUpVolumeState"
+          },
+          {
+            "description": "The VM needs to be removed.",
+            "type": "string",
+            "const": "removeVm"
           }
-        },
-        "required": [
-          "dstIp",
-          "dstPort",
-          "srcPort"
-        ],
-        "type": "object"
+        ]
       },
-      "LocalStorage": {
+      "SclInfo": {
+        "description": "Data type for wrapping additional informational messages",
+        "type": "object",
         "properties": {
-          "image": {
-            "$ref": "#/components/schemas/Url",
-            "description": "Make sure that the `size_mib` is at least as large as the required disk space."
-          },
-          "sizeMiB": {
-            "description": "Size in mebibyte reserved for the volume.",
-            "format": "uint64",
-            "minimum": 1.0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "image",
-          "sizeMiB"
-        ],
-        "type": "object"
-      },
-      "NotAssignedStatus": {
-        "enum": [
-          "pending",
-          "insufficientResources"
-        ],
-        "type": "string"
-      },
-      "ParamsScAndRouterNames": {
-        "properties": {
-          "name": {
-            "description": "The router identifier.",
-            "type": "string"
-          },
-          "sc_name": {
-            "description": "The separation context identifier.",
+          "message": {
             "type": "string"
           }
         },
         "required": [
-          "name",
-          "sc_name"
-        ],
-        "type": "object"
-      },
-      "ParamsScAndVmNames": {
-        "properties": {
-          "name": {
-            "description": "The virtual machine identifier.",
-            "type": "string"
-          },
-          "sc_name": {
-            "description": "The separation context identifier.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "sc_name"
-        ],
-        "type": "object"
-      },
-      "ParamsScAndVolumeNames": {
-        "properties": {
-          "name": {
-            "description": "The volume identifier.",
-            "type": "string"
-          },
-          "sc_name": {
-            "description": "The separation context identifier.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "sc_name"
-        ],
-        "type": "object"
-      },
-      "ParamsScName": {
-        "properties": {
-          "sc_name": {
-            "description": "The separation context identifier.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sc_name"
-        ],
-        "type": "object"
-      },
-      "ResourceVersion": {
-        "format": "int64",
-        "minimum": 1.0,
-        "type": "integer"
+          "message"
+        ]
       },
       "Resources": {
+        "type": "object",
         "properties": {
-          "ramMiB": {
-            "description": "Amount of RAM in mebibyte.",
-            "format": "uint32",
-            "minimum": 1.0,
-            "type": "integer"
-          },
           "vcpu": {
             "description": "Number of vCPUs.",
+            "type": "integer",
             "format": "uint16",
-            "minimum": 1.0,
-            "type": "integer"
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "ramMiB": {
+            "description": "Amount of RAM in mebibyte.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1
           }
         },
         "required": [
-          "ramMiB",
-          "vcpu"
-        ],
-        "type": "object"
+          "vcpu",
+          "ramMiB"
+        ]
+      },
+      "Url": {
+        "type": "string",
+        "format": "uri"
       },
       "Router": {
+        "type": "object",
         "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SclName"
+          },
+          "resourceVersion": {
+            "default": 1,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVersion"
+              }
+            ]
+          },
           "deletionMark": {
+            "description": "Will be set by the SCL API after it has received a delete request.\n Controllers will clean up related resources before the actual delete\n is performed.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeletionMark"
@@ -309,78 +1391,75 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Will be set by the SCL API after it has received a delete request. Controllers will clean up related resources before the actual delete is performed."
-          },
-          "externalIp": {
-            "description": "IP address that will be assigned by the SCL API.\n\nCannot be updated.",
-            "format": "ipv4",
-            "type": "string"
-          },
-          "forwardedTcpPorts": {
-            "default": [],
-            "description": "Specifies which TCP ports of the `external_ip` should be forwarded to which IP and port combination of the internal network.\n\nCannot be updated.",
-            "items": {
-              "$ref": "#/components/schemas/ForwardedPort"
-            },
-            "type": "array"
-          },
-          "forwardedUdpPorts": {
-            "default": [],
-            "description": "Specifies which UDP ports of the `external_ip` should be forwarded to which IP and port combination of the internal network.\n\nCannot be updated.",
-            "items": {
-              "$ref": "#/components/schemas/ForwardedPort"
-            },
-            "type": "array"
-          },
-          "internalIp": {
-            "description": "User specified IP address that will be assigned to the router specific gateway of the SC network namespace. Use this value as a gateway address inside SC VMs.\n\nCannot be updated.",
-            "format": "ipv4",
-            "type": "string"
-          },
-          "internalIpNetmask": {
-            "description": "IPv4 netmask of the `internal_ip`.\n\nCannot be updated.",
-            "format": "ipv4",
-            "type": "string"
-          },
-          "name": {
-            "$ref": "#/components/schemas/SclName"
-          },
-          "resourceVersion": {
-            "$ref": "#/components/schemas/ResourceVersion",
-            "default": 1
+            "default": null
           },
           "separationContext": {
-            "$ref": "#/components/schemas/SclName",
-            "description": "Parent SC of the Router."
+            "description": "Parent SC of the Router.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SclName"
+              }
+            ]
+          },
+          "internalIpNetmask": {
+            "description": "IPv4 netmask of the `internal_ip`.\n\n Cannot be updated.",
+            "type": "string",
+            "format": "ipv4"
+          },
+          "internalIp": {
+            "description": "User specified IP address that will be assigned to the router specific gateway of the SC network namespace.\n Use this value as a gateway address inside SC VMs.\n\n Cannot be updated.",
+            "type": "string",
+            "format": "ipv4"
+          },
+          "externalIp": {
+            "description": "IP address that will be assigned by the SCL API.\n\n Cannot be updated.",
+            "type": "string",
+            "format": "ipv4"
           },
           "status": {
-            "$ref": "#/components/schemas/RouterStatus",
+            "description": "Latest status of the router.\n\n Does not need to be specified by the user when creating (POST),\n as it is initialized with the default values.",
             "default": "pending",
-            "description": "Latest status of the router.\n\nDoes not need to be specified by the user when creating (POST), as it is initialized with the default values."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouterStatus"
+              }
+            ]
+          },
+          "forwardedTcpPorts": {
+            "description": "Specifies which TCP ports of the `external_ip` should be forwarded\n to which IP and port combination of the internal network.\n\n Cannot be updated.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForwardedPort"
+            },
+            "default": []
+          },
+          "forwardedUdpPorts": {
+            "description": "Specifies which UDP ports of the `external_ip` should be forwarded\n to which IP and port combination of the internal network.\n\n Cannot be updated.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForwardedPort"
+            },
+            "default": []
           }
         },
         "required": [
-          "externalIp",
-          "internalIp",
-          "internalIpNetmask",
           "name",
-          "separationContext"
-        ],
-        "type": "object"
+          "separationContext",
+          "internalIpNetmask",
+          "internalIp",
+          "externalIp"
+        ]
       },
       "RouterStatus": {
         "oneOf": [
           {
             "description": "Nothing has been done.",
-            "enum": [
-              "pending"
-            ],
-            "type": "string"
+            "type": "string",
+            "const": "pending"
           },
           {
-            "additionalProperties": false,
-            "description": "Network device names have been assigned.\n\nNetwork device names can be vulnerable to name collisions, which must be prevented. As all Router related side-effects take place on a single node, the L3 network controller is responsible to find and reserve free network device names.\n\nNote: Another option would be to limit the length of router names so that we can directly derive device names (with some SC specific prefix).\n\nTODO Can we use this with the multi-node setup? Do we need any changes? - maybe just leave the strings empty if we dont need them.",
+            "description": "Network device names have been assigned.\n\n Network device names can be vulnerable to name collisions, which must be\n prevented. As all Router related side-effects take place on a single node,\n the L3 network controller is responsible to find and reserve free network\n device names.\n\n Note: Another option would be to limit the length of router names so\n that we can directly derive device names (with some SC specific prefix).\n\n TODO Can we use this with the multi-node setup? Do we need any changes?\n - maybe just leave the strings empty if we dont need them.",
+            "type": "object",
             "properties": {
               "assigned": {
                 "$ref": "#/components/schemas/AssignedDeviceNames"
@@ -389,32 +1468,98 @@
             "required": [
               "assigned"
             ],
-            "type": "object"
+            "additionalProperties": false
           }
         ]
       },
-      "SclInfo": {
-        "description": "Data type for wrapping additional informational messages",
+      "AssignedDeviceNames": {
+        "type": "object",
         "properties": {
-          "message": {
+          "vethNameInScNetns": {
+            "description": "Network device name of the veth device in the SC specific netns.",
+            "type": "string"
+          },
+          "vethNameInGatewayNetns": {
+            "description": "Network device name of the veth device in the gateway netns.",
             "type": "string"
           }
         },
         "required": [
-          "message"
-        ],
-        "type": "object"
+          "vethNameInScNetns",
+          "vethNameInGatewayNetns"
+        ]
       },
-      "SclName": {
-        "description": "Non-empty string consisting of lowercase alphanumeric characters as well as hyphens `-`. The name must start with a letter and must end with an alphanumeric character The length must not exceed 63. This way, `SclNames` can be used as DNS label names as specified in [RFC 1035](https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.1).",
-        "maxLength": 63,
-        "minLength": 1,
-        "pattern": "^[a-z]([0-9a-z-]*[0-9a-z])?$",
-        "type": "string"
+      "ForwardedPort": {
+        "type": "object",
+        "properties": {
+          "srcPort": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "dstIp": {
+            "type": "string",
+            "format": "ipv4"
+          },
+          "dstPort": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "required": [
+          "srcPort",
+          "dstIp",
+          "dstPort"
+        ]
+      },
+      "ParamsScName": {
+        "type": "object",
+        "properties": {
+          "sc_name": {
+            "description": "The separation context identifier.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sc_name"
+        ]
+      },
+      "ParamsScAndRouterNames": {
+        "type": "object",
+        "properties": {
+          "sc_name": {
+            "description": "The separation context identifier.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The router identifier.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sc_name",
+          "name"
+        ]
       },
       "SeparationContext": {
+        "type": "object",
         "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SclName"
+          },
+          "resourceVersion": {
+            "default": 1,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVersion"
+              }
+            ]
+          },
           "deletionMark": {
+            "description": "Will be set by the SCL API after it has received a delete request.\n Controllers will clean up related resources before the actual delete\n is performed.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeletionMark"
@@ -423,63 +1568,44 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Will be set by the SCL API after it has received a delete request. Controllers will clean up related resources before the actual delete is performed."
-          },
-          "name": {
-            "$ref": "#/components/schemas/SclName"
-          },
-          "resourceVersion": {
-            "$ref": "#/components/schemas/ResourceVersion",
-            "default": 1
+            "default": null
           },
           "vlanTag": {
-            "$ref": "#/components/schemas/VlanTag",
+            "description": "Values provided by the client will be ignored as vlan tags will\n be assigned by the server and may not change afterwards.",
             "default": 1,
-            "description": "Values provided by the client will be ignored as vlan tags will be assigned by the server and may not change afterwards."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VlanTag"
+              }
+            ]
           }
         },
         "required": [
           "name"
-        ],
-        "type": "object"
+        ]
       },
-      "TargetVmStatus": {
-        "enum": [
-          "running",
-          "paused",
-          "stopped"
-        ],
-        "type": "string"
-      },
-      "TransitionInfo": {
-        "properties": {
-          "errorDescription": {
-            "type": "string"
-          },
-          "previousVmState": {
-            "type": "string"
-          },
-          "transitionTime": {
-            "format": "uint64",
-            "minimum": 0.0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "errorDescription",
-          "previousVmState",
-          "transitionTime"
-        ],
-        "type": "object"
-      },
-      "Url": {
-        "format": "uri",
-        "type": "string"
+      "VlanTag": {
+        "type": "integer",
+        "format": "uint16",
+        "minimum": 1,
+        "maximum": 4094
       },
       "VirtualMachine": {
+        "type": "object",
         "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SclName"
+          },
+          "resourceVersion": {
+            "default": 1,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVersion"
+              }
+            ]
+          },
           "deletionMark": {
+            "description": "Will be set by the SCL API after it has received a delete request.\n Controllers will clean up related resources before the actual delete\n is performed.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeletionMark"
@@ -488,15 +1614,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Will be set by the SCL API after it has received a delete request. Controllers will clean up related resources before the actual delete is performed."
-          },
-          "name": {
-            "$ref": "#/components/schemas/SclName"
-          },
-          "resourceVersion": {
-            "$ref": "#/components/schemas/ResourceVersion",
-            "default": 1
+            "default": null
           },
           "separationContext": {
             "$ref": "#/components/schemas/SclName"
@@ -505,33 +1623,213 @@
             "$ref": "#/components/schemas/VmSpec"
           },
           "status": {
-            "$ref": "#/components/schemas/VmStatus",
+            "description": "Latest status of the virtual machine. Does not need to be specified by the user when\n creating (POST), as it is initialized with the default values.",
             "default": {
               "notAssigned": "pending"
             },
-            "description": "Latest status of the virtual machine. Does not need to be specified by the user when creating (POST), as it is initialized with the default values."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VmStatus"
+              }
+            ]
           }
         },
         "required": [
           "name",
           "separationContext",
           "spec"
-        ],
-        "type": "object"
+        ]
       },
-      "VlanTag": {
-        "format": "uint16",
-        "maximum": 4094.0,
-        "minimum": 1.0,
-        "type": "integer"
+      "VmSpec": {
+        "type": "object",
+        "properties": {
+          "resources": {
+            "$ref": "#/components/schemas/Resources"
+          },
+          "targetState": {
+            "default": "running",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TargetVmStatus"
+              }
+            ]
+          },
+          "bootVolume": {
+            "$ref": "#/components/schemas/BootVolume"
+          },
+          "networkDeviceName": {
+            "type": "string"
+          },
+          "cloudInitConfig": true
+        },
+        "required": [
+          "resources",
+          "bootVolume",
+          "networkDeviceName"
+        ]
+      },
+      "TargetVmStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "paused",
+          "stopped"
+        ]
+      },
+      "BootVolume": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "volume": {
+                "$ref": "#/components/schemas/SclName"
+              }
+            },
+            "required": [
+              "volume"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "local": {
+                "$ref": "#/components/schemas/LocalStorage"
+              }
+            },
+            "required": [
+              "local"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "LocalStorage": {
+        "type": "object",
+        "properties": {
+          "sizeMiB": {
+            "description": "Size in mebibyte reserved for the volume.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 1
+          },
+          "image": {
+            "description": "Make sure that the `size_mib` is at least as large as the required disk space.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Url"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sizeMiB",
+          "image"
+        ]
+      },
+      "VmStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "notAssigned": {
+                "$ref": "#/components/schemas/NotAssignedStatus"
+              }
+            },
+            "required": [
+              "notAssigned"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "prepared": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "prepared"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "scheduled": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "scheduled"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "running": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "running"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "paused": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "paused"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopped": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "stopped"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "$ref": "#/components/schemas/VmCondition"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "NotAssignedStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "insufficientResources"
+        ]
       },
       "VmCondition": {
+        "type": "object",
         "properties": {
-          "assignedNode": {
-            "$ref": "#/components/schemas/SclName"
-          },
           "reservedResources": {
             "$ref": "#/components/schemas/Resources"
+          },
+          "assignedNode": {
+            "$ref": "#/components/schemas/SclName"
           },
           "transitionInfo": {
             "anyOf": [
@@ -545,126 +1843,64 @@
           }
         },
         "required": [
-          "assignedNode",
-          "reservedResources"
-        ],
-        "type": "object"
+          "reservedResources",
+          "assignedNode"
+        ]
       },
-      "VmSpec": {
+      "TransitionInfo": {
+        "type": "object",
         "properties": {
-          "bootVolume": {
-            "$ref": "#/components/schemas/BootVolume"
+          "transitionTime": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
           },
-          "cloudInitConfig": true,
-          "networkDeviceName": {
+          "previousVmState": {
             "type": "string"
           },
-          "resources": {
-            "$ref": "#/components/schemas/Resources"
-          },
-          "targetState": {
-            "$ref": "#/components/schemas/TargetVmStatus",
-            "default": "running"
+          "errorDescription": {
+            "type": "string"
           }
         },
         "required": [
-          "bootVolume",
-          "networkDeviceName",
-          "resources"
-        ],
-        "type": "object"
+          "transitionTime",
+          "previousVmState",
+          "errorDescription"
+        ]
       },
-      "VmStatus": {
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "notAssigned": {
-                "$ref": "#/components/schemas/NotAssignedStatus"
-              }
-            },
-            "required": [
-              "notAssigned"
-            ],
-            "type": "object"
+      "ParamsScAndVmNames": {
+        "type": "object",
+        "properties": {
+          "sc_name": {
+            "description": "The separation context identifier.",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "prepared": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "prepared"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "scheduled": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "scheduled"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "running": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "running"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "paused": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "paused"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "stopped": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "stopped"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "error": {
-                "$ref": "#/components/schemas/VmCondition"
-              }
-            },
-            "required": [
-              "error"
-            ],
-            "type": "object"
+          "name": {
+            "description": "The virtual machine identifier.",
+            "type": "string"
           }
+        },
+        "required": [
+          "sc_name",
+          "name"
         ]
       },
       "Volume": {
+        "type": "object",
         "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SclName"
+          },
+          "resourceVersion": {
+            "default": 1,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVersion"
+              }
+            ]
+          },
           "deletionMark": {
+            "description": "Will be set by the SCL API after it has received a delete request.\n Controllers will clean up related resources before the actual delete\n is performed.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeletionMark"
@@ -673,32 +1909,33 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Will be set by the SCL API after it has received a delete request. Controllers will clean up related resources before the actual delete is performed."
-          },
-          "name": {
-            "$ref": "#/components/schemas/SclName"
-          },
-          "resourceVersion": {
-            "$ref": "#/components/schemas/ResourceVersion",
-            "default": 1
+            "default": null
           },
           "separationContext": {
-            "$ref": "#/components/schemas/SclName",
-            "description": "Separation context which the volume is belonging to."
+            "description": "Separation context which the volume is belonging to.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SclName"
+              }
+            ]
           },
           "sizeMiB": {
             "description": "Size in mebibyte reserved for the volume.",
+            "type": "integer",
             "format": "uint64",
-            "minimum": 1.0,
-            "type": "integer"
+            "minimum": 1
           },
           "status": {
-            "$ref": "#/components/schemas/VolumeStatus",
+            "description": "Latest status of the volume. Does not need to be specified by the user when\n creating (POST), as it is initialized with the default values.",
             "default": "pending",
-            "description": "Latest status of the volume. Does not need to be specified by the user when creating (POST), as it is initialized with the default values."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeStatus"
+              }
+            ]
           },
           "url": {
+            "description": "Optional URL pointing to initial data that should be copied into the new volume.\n Make sure that the `size_mib` is at least as large as the required disk space.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Url"
@@ -706,36 +1943,30 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "Optional URL pointing to initial data that should be copied into the new volume. Make sure that the `size_mib` is at least as large as the required disk space."
+            ]
           }
         },
         "required": [
           "name",
           "separationContext",
           "sizeMiB"
-        ],
-        "type": "object"
+        ]
       },
       "VolumeStatus": {
         "oneOf": [
           {
             "description": "The volume needs to be initialized by the controller.",
-            "enum": [
-              "pending"
-            ],
-            "type": "string"
+            "type": "string",
+            "const": "pending"
           },
           {
             "description": "The volume was successfully initialized and is ready to use / already in use.",
-            "enum": [
-              "active"
-            ],
-            "type": "string"
+            "type": "string",
+            "const": "active"
           },
           {
-            "additionalProperties": false,
-            "description": "An error occurred during or after initialization. Possible reasons are for example:\n\n- insufficient disk space, - the provided `url` could not be reached, - the size of the initial data (via `url`) exceeded the `size_mib`.",
+            "description": "An error occurred during or after initialization. Possible reasons are for example:\n\n - insufficient disk space,\n - the provided `url` could not be reached,\n - the size of the initial data (via `url`) exceeded the `size_mib`.",
+            "type": "object",
             "properties": {
               "failed": {
                 "type": "string"
@@ -744,1215 +1975,25 @@
             "required": [
               "failed"
             ],
-            "type": "object"
+            "additionalProperties": false
           }
-        ]
-      }
-    }
-  },
-  "info": {
-    "title": "scl-api",
-    "version": "0.1.0",
-    "tile": "im-api"
-  },
-  "openapi": "3.1.0",
-  "paths": {
-    "/api/v1/scs/{sc_name}": {
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SeparationContext"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Show a single SC",
-        "tags": [
-          "Separation Contexts (SCs)"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/routers": {
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Router"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "List all routers of the specified SC",
-        "tags": [
-          "Routers"
         ]
       },
-      "post": {
-        "parameters": [
-          {
+      "ParamsScAndVolumeNames": {
+        "type": "object",
+        "properties": {
+          "sc_name": {
             "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Router"
-              }
-            }
+            "type": "string"
           },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Router"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Create router",
-        "tags": [
-          "Routers"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/routers/{name}": {
-      "delete": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The router identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The router identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Accepted"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Mark router for deletion",
-        "tags": [
-          "Routers"
-        ]
-      },
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The router identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The router identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Router"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Show a single router",
-        "tags": [
-          "Routers"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The router identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The router identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Router"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Update router",
-        "tags": [
-          "Routers"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/vms": {
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/VirtualMachine"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "List all VMs of the specified SC",
-        "tags": [
-          "Virtual Machines (VMs)"
-        ]
-      },
-      "post": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VirtualMachine"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualMachine"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Create VM",
-        "tags": [
-          "Virtual Machines (VMs)"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/vms/{name}": {
-      "delete": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The virtual machine identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The virtual machine identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Accepted"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Mark VM for deletion",
-        "tags": [
-          "Virtual Machines (VMs)"
-        ]
-      },
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The virtual machine identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The virtual machine identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualMachine"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Show a single VM",
-        "tags": [
-          "Virtual Machines (VMs)"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The virtual machine identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The virtual machine identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VirtualMachine"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Update VM",
-        "tags": [
-          "Virtual Machines (VMs)"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/volumes": {
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Volume"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "List all volumes of the specified SC",
-        "tags": [
-          "Volumes"
-        ]
-      },
-      "post": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Volume"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Volume"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Create volume",
-        "tags": [
-          "Volumes"
-        ]
-      }
-    },
-    "/api/v1/scs/{sc_name}/volumes/{name}": {
-      "delete": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
+          "name": {
             "description": "The volume identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The volume identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Accepted"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "type": "string"
           }
         },
-        "summary": "Mark volume for deletion",
-        "tags": [
-          "Volumes"
-        ]
-      },
-      "get": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The volume identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The volume identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Volume"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Show a single volume",
-        "tags": [
-          "Volumes"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "description": "The separation context identifier.",
-            "in": "path",
-            "name": "sc_name",
-            "required": true,
-            "schema": {
-              "description": "The separation context identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          },
-          {
-            "description": "The volume identifier.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The volume identifier.",
-              "type": "string"
-            },
-            "style": "simple"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Volume"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Update volume",
-        "tags": [
-          "Volumes"
-        ]
-      }
-    },
-    "/api/v1/volumes": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Volume"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SclInfo"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "List all volumes of all SCs",
-        "tags": [
-          "Volumes"
+        "required": [
+          "sc_name",
+          "name"
         ]
       }
     }

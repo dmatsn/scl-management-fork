@@ -47,7 +47,7 @@ pub fn router() -> RouterType<super::AppState> {
         HttpMethod::Post => post_volume, docs_post_volume
     ]);
 
-    register_documented_route!(router, "/volumes/:uuid", docs_volumes, [
+    register_documented_route!(router, "/volumes/{uuid}", docs_volumes, [
         HttpMethod::Get => get_volume, docs_get_volume
         HttpMethod::Delete => delete_volume, docs_delete_volume
     ]);

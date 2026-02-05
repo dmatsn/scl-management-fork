@@ -8,9 +8,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
 use axum::routing::get;
-use axum::{body::StreamBody, Json};
+use axum::{body::Body, Json};
 use etcd_client::GetOptions;
-use futures::Stream;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -34,12 +33,12 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Get => get_all_volumes, docs_get_all_volumes
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/volumes", docs_volumes_api, [
+    register_scl_route!(router, "/scs/{sc_name}/volumes", docs_volumes_api, [
         HttpMethod::Get => get_all_volumes_by_sc, docs_get_all_volumes_by_sc
         HttpMethod::Post => create_volume_by_sc, docs_create_volume_by_sc
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/volumes/:name", docs_volumes_api, [
+    register_scl_route!(router, "/scs/{sc_name}/volumes/{name}", docs_volumes_api, [
         HttpMethod::Get => get_volume_by_sc, docs_get_volume_by_sc
         HttpMethod::Delete => delete_volume_by_sc, docs_delete_volume_by_sc
         HttpMethod::Put => update_volume_by_sc, docs_update_volume_by_sc
@@ -146,9 +145,7 @@ fn docs_update_volume_by_sc(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_volumes(
-    State(state): State<Arc<ServerState>>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>> {
+async fn watch_volumes(State(state): State<Arc<ServerState>>) -> Body {
     watch_db_resource::<Volume>(state).await
 }
 

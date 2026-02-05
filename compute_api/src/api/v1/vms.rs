@@ -45,21 +45,21 @@ pub fn router() -> RouterType<super::AppState> {
         HttpMethod::Get => get_vms, docs_get_vms
     ]);
 
-    register_documented_route!(router, "/vms/:uuid", docs_vm, [
+    register_documented_route!(router, "/vms/{uuid}", docs_vm, [
         HttpMethod::Get => get_vm, docs_get_vm
         HttpMethod::Put => put_vm, docs_put_vm
         HttpMethod::Delete => delete_vm, docs_delete_vm
     ]);
 
-    register_documented_route!(router, "/vms/:uuid/start", docs_vm, [
+    register_documented_route!(router, "/vms/{uuid}/start", docs_vm, [
         HttpMethod::Put => put_vm_start, docs_put_vm_start
     ]);
 
-    register_documented_route!(router, "/vms/:uuid/stop", docs_vm, [
+    register_documented_route!(router, "/vms/{uuid}/stop", docs_vm, [
         HttpMethod::Put => put_vm_stop, docs_put_vm_stop
     ]);
 
-    register_documented_route!(router, "/vms/:uuid/shutdown", docs_vm, [
+    register_documented_route!(router, "/vms/{uuid}/shutdown", docs_vm, [
         HttpMethod::Put => put_vm_shutdown, docs_put_vm_shutdown
     ]);
 
