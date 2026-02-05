@@ -3,14 +3,11 @@ pub mod dto {
     use serde::{Deserialize, Serialize};
 
     #[cfg(feature = "openapi")]
-    use aide::OperationIo;
-    #[cfg(feature = "openapi")]
     use schemars::JsonSchema;
 
     /// The representation of a network namespace state from the POV of the Node's L2 network manager.
     #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-    #[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-    #[cfg_attr(feature = "openapi", aide(output))]
+    #[cfg_attr(feature = "openapi", derive(JsonSchema))]
     #[serde(rename_all = "camelCase")]
     pub struct NetNamespaceState {
         /// Name of the Linux network namespace.
@@ -25,8 +22,7 @@ pub mod dto {
 
     /// The representation of a tap device from the POV of the Node's L2 network manager.
     #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-    #[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-    #[cfg_attr(feature = "openapi", aide(output))]
+    #[cfg_attr(feature = "openapi", derive(JsonSchema))]
     #[serde(rename_all = "camelCase")]
     pub struct TapDevice {
         /// Name of the tap device.

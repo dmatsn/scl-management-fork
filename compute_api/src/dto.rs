@@ -12,8 +12,6 @@ static MAC_REGEX: LazyLock<Regex> =
 /// Represents a VM object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct Vm {
     pub status: VmStatus,
@@ -23,8 +21,6 @@ pub struct Vm {
 /// Represents the status of a [Vm] object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VmStatus {
     Failed,
@@ -36,8 +32,6 @@ pub enum VmStatus {
 /// Represents the configuration of a [Vm] object of the ComputeAPI.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct VmConfig {
     pub vcpu: u32,
@@ -53,8 +47,6 @@ pub struct VmConfig {
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum TargetVmStatus {
     #[default]
@@ -67,8 +59,6 @@ pub enum TargetVmStatus {
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 #[serde(try_from = "String")]
 pub struct MacAddress(
@@ -117,8 +107,6 @@ impl Display for MacAddress {
 /// Volume of the ComputeAPI.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct Volume {
     pub config: VolumeConfig,
@@ -129,8 +117,6 @@ pub struct Volume {
 /// Status of a [`Volume`].
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct VolumeStatus {
     pub vm_usage: VolumeVmUsage,
@@ -139,8 +125,6 @@ pub struct VolumeStatus {
 /// Whether the [`Volume`] is used by some [`Vm`] or not.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeVmUsage {
     /// The VM with the uuid is configured to use the volume.
@@ -153,8 +137,6 @@ pub enum VolumeVmUsage {
 /// Initial configuration of a [`Volume`] requested by a user.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeConfig {
     LocalVolume(LocalVolume),
@@ -166,8 +148,6 @@ pub enum VolumeConfig {
 /// Represents a network device.
 #[derive(Debug, Deserialize, PartialEq, Clone, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkDevice {
     Tap(TapNetDevice),
@@ -176,8 +156,6 @@ pub enum NetworkDevice {
 /// Represents a TAP network device.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub struct TapNetDevice {
     pub name: String,
@@ -192,8 +170,6 @@ pub struct TapNetDevice {
 /// Represents a Volume object of the ComputeAPI.
 #[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 #[serde(rename_all = "snake_case")]
 pub enum LocalVolume {
     /// An empty volume with the size specified in MebiBytes.
@@ -209,8 +185,6 @@ pub enum LocalVolume {
 
 #[derive(Debug, Default, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 pub struct UuidParameter {
     /// UUID of the VM or Volume.
     pub uuid: Uuid,
@@ -218,8 +192,6 @@ pub struct UuidParameter {
 
 #[derive(Debug, Default, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
-#[cfg_attr(feature = "openapi", aide(output))]
 pub struct UuidQuery {
     /// UUID of the Volume.
     pub uuid: Option<Uuid>,

@@ -6,13 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Volume {
     #[serde(flatten)]
@@ -87,8 +84,7 @@ pub fn derive_volume_file_path(root: &Path, sc_name: &SclName, vol_name: &SclNam
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum VolumeStatus {
     /// The volume needs to be initialized by the controller.

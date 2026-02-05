@@ -3,13 +3,10 @@ use crate::api_objects::{Error, MetaData, SclName, SclObject, TransitionError};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Controller {
     #[serde(flatten)]
@@ -126,8 +123,7 @@ impl SclObject for Controller {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ControllerKind {
     SchedulerController,
@@ -137,8 +133,7 @@ pub enum ControllerKind {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ControllerStatus {
     pub last_interaction: String, // TODO u64? Also Adjust transition validation if this makes sense.

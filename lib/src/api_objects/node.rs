@@ -3,13 +3,10 @@ use crate::api_objects::{Error, MetaData, Result, SclName, SclObject, Transition
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Node {
     #[serde(flatten)]
@@ -124,8 +121,7 @@ impl SclObject for Node {
 }
 
 #[derive(Clone, Default, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Resources {
     /// Number of vCPUs.
@@ -144,8 +140,7 @@ impl Resources {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Endpoint {
     /// Address of the endpoint.
@@ -156,8 +151,7 @@ pub struct Endpoint {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NodeStatus {
     pub last_heartbeat: String, // TODO u64?

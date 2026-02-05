@@ -9,8 +9,6 @@ use std::sync::LazyLock;
 use uuid::Uuid;
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 mod controller;
@@ -41,8 +39,7 @@ static SCL_NAME_REGEX: LazyLock<Regex> =
 /// way, `SclNames` can be used as DNS label names as specified in
 /// [RFC 1035](https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.1).
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(try_from = "String")]
 pub struct SclName(
     #[cfg_attr(feature = "openapi", validate(length(min = 1, max = 63)))]
@@ -238,8 +235,7 @@ pub trait SclObject:
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(try_from = "i64")]
 pub struct ResourceVersion(#[cfg_attr(feature = "openapi", validate(range(min = 1)))] i64);
 
@@ -279,8 +275,7 @@ impl TryFrom<i64> for ResourceVersion {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MetaData {
     pub name: SclName,
@@ -399,8 +394,7 @@ impl MetaData {
 /// [SclName]s, the work indicated by [FinalizerId] mainly affects children
 /// objects of a SclObject.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum FinalizerId {
     /// All dependent VM API objects need to be removed before the referenced
@@ -449,8 +443,7 @@ pub enum FinalizerId {
 /// assert!(finalizers.may_be_deleted());
 /// ```
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Finalizers {
     inner: Vec<FinalizerId>,
@@ -509,8 +502,7 @@ impl From<Vec<FinalizerId>> for Finalizers {
 
 /// Indicates an on-going deletion process.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeletionMark {
     pub finalizers: Finalizers,
@@ -520,8 +512,7 @@ pub struct DeletionMark {
 
 /// Common event classification
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 #[serde(bound = "T: Serialize, for<'de2> T: Deserialize<'de2>")]
 pub enum SclEvent<T: SclObject> {
@@ -537,8 +528,7 @@ pub enum SclEvent<T: SclObject> {
 
 /// Data type for wrapping additional informational messages
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SclInfo {
     pub message: String,
@@ -554,8 +544,7 @@ impl SclInfo {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(try_from = "&str")]
 pub struct Url(#[cfg_attr(feature = "openapi", validate(url))] String);
 
