@@ -10,7 +10,7 @@ edition.workspace = true
 
 [features]
 default = []
-openapi = ["schemars", "scl-lib/openapi", "aide", "mockall"]
+openapi = ["schemars", "scl-lib/openapi", "node-lib/openapi", "aide", "mockall"]
 disable-tls = []
 
 [lib]
