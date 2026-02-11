@@ -528,7 +528,7 @@ fn create_volume_from_cloud_init(
     }
 
     // Generate cloud-init.iso
-    let _cmd = std::process::Command::new("cloud-localds")
+    let output = std::process::Command::new("cloud-localds")
         .args([
             "--network-config",
             &network_path.to_string_lossy(),
@@ -536,9 +536,16 @@ fn create_volume_from_cloud_init(
             &user_data_path.to_string_lossy(),
         ])
         .output()
-        .map_err(|e| CloudInitError(format!("Failed to execute `cloud-localds`: {}", e)))?;
-
-    Ok(vol_path)
+        .map_err(|e| CloudInitError(format!("Failed to execute cloud-localds: {}", e)))?;
+    if !output.status.success() {
+        Err(VolumeManagerError::CloudInit(format!(
+            "cloud-localds exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(output.stderr.as_slice())
+        )))
+    } else {
+        Ok(vol_path)
+    }
 }
 
 #[cfg(test)]
