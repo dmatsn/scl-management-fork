@@ -117,7 +117,7 @@ in
   docs = craneLib.cargoDoc (commonArgs // {
     inherit cargoArtifacts;
     RUSTDOCFLAGS = "-D warnings";
-    cargoDocExtraArgs = "--document-private-items --no-deps --workspace";
+    cargoDocExtraArgs = "--document-private-items --no-deps --workspace --features json-schema";
   });
 
   fmt = craneLib.cargoFmt { inherit (commonArgs) pname src; };

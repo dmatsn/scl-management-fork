@@ -24,7 +24,7 @@ registry.
 
 ### HTTP API
 
-See the [OpenAPI specification](../../references/external-openapi/) of the IM
+See the [OpenAPI specification](../references/external-openapi.md) of the IM
 API to learn more about what endpoints are available and how to use them.
 
 An example for creating an SC named `foo` is provided below:
@@ -53,7 +53,7 @@ After making the package available, the provider can be initialized like this:
     but never resource's tenants. Therefore, only operators can provide users with
     their allocated SCs.
 
-Refer to the [`scl-tf-provider` reference](../../references/SCL_Terraform_Provider/)
+Refer to the [`scl-tf-provider` reference](../references/SCL_Terraform_Provider/index.md)
 to learn more about available resources and how to use them.
 
 ### sclctl

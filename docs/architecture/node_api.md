@@ -28,7 +28,7 @@ SCL components.
 
 ### Node L2 Network API
 
-See also: [OpenAPI specification of the L2 Network API](../../references/node-l2-net-openapi/).
+See also: [OpenAPI specification of the L2 Network API](../references/node-l2-net-openapi.md).
 
 The Node L2 Network API is a service that allows users to manage
 VLANs and interconnected tap devices (designated for attaching
@@ -65,7 +65,7 @@ by the underlying Linux system.
 
 ### Compute API
 
-See also: [OpenAPI specification of the Compute API](../../references/compute-openapi/).
+See also: [OpenAPI specification of the Compute API](../references/compute-openapi.md).
 
 The Compute API is a service that allows users to manage volumes and virtual machines
 on the host where the service is running. It uses the [cloud-hypervisor](https://www.cloudhypervisor.org/)

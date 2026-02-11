@@ -51,10 +51,9 @@ nav:
   - For End-Users:
     - Overview: for_end_users/overview.md
   - References:
-    - Rust API: references/rust_api/scl_lib/index.html
-    - Modules:
+    - NixOS Modules:
       - api: references/modules/api.md
-      #- compute-api: references/modules/compute-api.md
+      - computeApi: references/modules/compute-api.md
       - local-l2-net-ctrl: references/modules/local-l2-net-ctrl.md
       - local-l3-net-ctrl: references/modules/local-l3-net-ctrl.md
       - local-vol-ctrl: references/modules/local-vol-ctrl.md
@@ -62,13 +61,15 @@ nav:
       - scheduler-ctrl: references/modules/scheduler-ctrl.md
       - vm-ctrl: references/modules/vm-ctrl.md
       - vm-image-registry: references/modules/registry.md
-    - Internal SCL HTTP API: references/internal-openapi.md
-    - External Infrastructure Management HTTP API: references/external-openapi.md
-    - Compute HTTP API: references/compute-openapi.md
-    - Node L2 Network HTTP API: references/node-l2-net-openapi.md
+    - HTTP REST APIs:
+      - External Infrastructure Management API: references/external-openapi.md
+      - SCL API: references/internal-openapi.md
+      - Compute API: references/compute-openapi.md
+      - Node L2 Network API: references/node-l2-net-openapi.md
     - SCL Terrafrom Provider:
       - provider: references/SCL_Terraform_Provider/index.md
       - volume: references/SCL_Terraform_Provider/volume.md
       - router: references/SCL_Terraform_Provider/router.md
       - virtual_machine: references/SCL_Terraform_Provider/virtual_machine.md
-    - sclctl: references/sclctl.md
+    - sclctl CLI: references/sclctl.md
+    - Rust Docs: references/rust_api/scl_lib/index.html

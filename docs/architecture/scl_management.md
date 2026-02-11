@@ -4,7 +4,7 @@
 
 This document should provide a starting point to familiarize with core
 concepts underlying the Separation Control Layer (SCL) management system.
-Overall familiarity with the [Concepts of the SCL](../../concepts) is expected.
+Overall familiarity with the [Concepts of the SCL](../concepts.md) is expected.
 
 This document should answer the following questions:
 
@@ -80,7 +80,7 @@ Notes regarding the components overview figure above:
 
 ### Infrastructure Management API
 
-See also: [OpenAPI specification of the IM-API](../../references/external-openapi/).
+See also: [OpenAPI specification of the IM-API](../references/external-openapi.md).
 
 The Infrastructure Management API (IM-API), realized by a particular configuration of the OpenAPI Proxy, controls external accesses to the SCL API.
 This is achieved via the following means:
@@ -103,7 +103,7 @@ In future iterations, the IM-API can be extended by further functionality such a
 
 ### SCL API
 
-See also: [OpenAPI specification of the SCL API](../../references/internal-openapi/).
+See also: [OpenAPI specification of the SCL API](../references/internal-openapi.md).
 
 The SCL API is a stateless, versioned, and declarative REST API offered via HTTPS.
 It is the central endpoint over which all communication concerning the
@@ -164,7 +164,7 @@ apart from interacting with the SCL API. The scheduling is currently implemented
 
 #### L2 Controller
 
-Every Separation Context has a dedicated layer 2 network. These networks are managed by the controller via the [L2 network functionality of the Node API](../node_api/#node-l2-network-api):
+Every Separation Context has a dedicated layer 2 network. These networks are managed by the controller via the [L2 network functionality of the Node API](node_api.md#node-l2-network-api):
 
 The controller has two responsibilities:
 
@@ -182,7 +182,7 @@ The behavior of the controller is depicted in the following figure:
     In contrast to most controllers, the L3 Controller does currently
     not interact with Nodes via the Node API. Instead, it directly
     interacts with the system where the controller is deployed, strongly
-    relying on system modification done by the [Node (L2 Network) API]((../node_api/#node-l2-network-api)). This is expected to change in
+    relying on system modification done by the [Node (L2 Network) API](node_api.md#node-l2-network-api) . This is expected to change in
     the future.
 
 The next figure depicts the connection of separation contexts and contained VMs to an external network with the single-node L3 setup.
@@ -217,7 +217,7 @@ The core logic of the controller is depicted below:
 
 #### VM Controller
 
-The VM controller processes VM SCL Objects and acts on them by interacting with the [Compute API](../node_api/#node-l2-network-api) part of the Node API.
+The VM controller processes VM SCL Objects and acts on them by interacting with the [Compute API](node_api.md#node-l2-network-api) part of the Node API.
 
 The processes executed by the VM controller based on the desired state specified by the SCL API and the actual state reported by the operating system as well as the hypervisor is visualized in following figure:
 
@@ -243,7 +243,7 @@ For each VM, a boot volume must be configured. This can either be a referenced S
 
 ### Node API
 
-The SCL controllers require the [Node API](../node_api/) to be available
+The SCL controllers require the [Node API](node_api.md) to be available
 on compute nodes in order to interact with them.
 
 ## Scalability and fault tolerance
