@@ -3,12 +3,12 @@
 use aide::openapi::OpenApi;
 #[cfg(feature = "openapi")]
 use aide::transform::TransformOpenApi;
-use axum_server::Handle;
+use axum::serve;
 use log::{error, info};
 use node_lib::aide_helpers::router::RouterType;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
 use crate::config::Config;
@@ -92,31 +92,29 @@ impl NodeL2NetApiServer {
     }
 
     /// Captures `SIGTERM` signals, closes all open connections and terminates the server.
-    async fn shutdown_handler(handle: Handle) {
+    async fn shutdown_handler() {
         if let Err(err) = tokio::signal::ctrl_c().await {
             error!("Unable to listen for shutdown signal: {}", err);
         }
 
-        info!("Sending graceful shutdown signal with a timeout of 5s.");
-        handle.graceful_shutdown(Some(Duration::from_secs(5)));
+        info!("Shutdown signal received, starting graceful shutdown");
     }
 
+    #[cfg(not(feature = "openapi"))]
     /// Starts the axum server.
     ///
     /// This function only returns in the case of an error or when the server is terminated.
     pub async fn start(self) -> Result<(), ApiServerError> {
         let server_url = format!("{}:{}", self.address, self.port)
             .parse::<SocketAddr>()
-            .map_err(|e| ApiServerError::Execution(e.to_string()))?;
+            .map_err(|e| ApiServerError::Execution(format!("Failed to parse address: {}", e)))?;
+        let listener = TcpListener::bind(server_url)
+            .await
+            .map_err(|e| ApiServerError::Execution(format!("Failed to bind port: {}", e)))?;
 
-        // Spawn a task that gracefully terminates the server if requested.
-        let shutdown_handle = Handle::new();
-        tokio::spawn(Self::shutdown_handler(shutdown_handle.clone()));
-
-        info!("Server is starting on http://{server_url}.");
-        axum_server::bind(server_url)
-            .handle(shutdown_handle)
-            .serve(self.router.into_make_service())
+        info!("Server is starting on http://{server_url}");
+        serve(listener, self.router)
+            .with_graceful_shutdown(Self::shutdown_handler())
             .await
             .map_err(|e| ApiServerError::Execution(e.to_string()))?;
 
@@ -124,9 +122,14 @@ impl NodeL2NetApiServer {
     }
 
     #[cfg(feature = "openapi")]
+    pub async fn start(self) -> Result<(), ApiServerError> {
+        Ok(())
+    }
+
+    #[cfg(feature = "openapi")]
     /// Derives the OpenAPI specification of the [`NodeL2NetApiServer`] in JSON.
     pub fn derive_openapi() -> Result<String, ApiServerError> {
-        aide::gen::extract_schemas(true);
+        aide::generate::extract_schemas(true);
         let mut api = OpenApi::default();
         let config = Config::default();
         let server = NodeL2NetApiServer::new(config);

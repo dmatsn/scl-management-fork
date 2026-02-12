@@ -3,7 +3,8 @@ pub use async_trait::async_trait;
 
 use reqwest::{
     header::{self, HeaderMap, HeaderValue},
-    Client, Response,
+    tls::CertificateRevocationList,
+    Certificate, Client, Identity, Response,
 };
 pub use reqwest::{Error, StatusCode};
 
@@ -15,8 +16,6 @@ use crate::{
 };
 
 use crate::LogError;
-
-use self::error::ClientError;
 
 /// This module contains a SclClient-specific error type and associated trait implementations.
 pub mod error {
@@ -324,183 +323,25 @@ pub fn reqwest_client(
     let mut client_builder = Client::builder().default_headers(headers);
 
     if let Some(tls) = tls {
-        use rustls::{
-            client::{ClientConfig, ServerCertVerifier},
-            Certificate, PrivateKey,
-        };
-        use std::sync::Arc;
-        // rustls wants all certificates and keys in DER format, but we generate them in PEM format.
-        // For this reason we have to convert them into DER.
-        //
-        // Parse CA certificate.
-        let ca_certs: Vec<Certificate> = rustls_pemfile::certs(&mut tls.ca_cert.as_ref())?
-            .into_iter()
-            .map(Certificate)
-            .collect();
+        let ca_certs = Certificate::from_pem_bundle(&tls.ca_cert)?;
+        let mut id_buf = Vec::new();
+        id_buf.extend(&tls.client_cert);
+        id_buf.extend(&tls.client_key);
+        let identity = Identity::from_pem(&id_buf)?;
+        let crls = CertificateRevocationList::from_pem_bundle(&tls.crl)?;
 
-        // Parse client certificate.
-        let client_cert = rustls_pemfile::certs(&mut tls.client_cert.as_ref())?
-            .into_iter()
-            .map(Certificate)
-            .collect();
-        // Parse client key.
-        let client_key = PrivateKey(
-            rustls_pemfile::pkcs8_private_keys(&mut tls.client_key.as_ref())?
-                .first()
-                .ok_or("No PKCS8-encoded private key found.".to_string())?
-                .to_vec(),
-        );
-        // Parse certificate revocation list.
-        let crls = {
-            use rustls::{server::UnparsedCertRevocationList, CertRevocationListError};
-
-            rustls_pemfile::crls(&mut tls.crl.as_ref())
-                .map_err(|e| ClientError::Custom(format!("Failed to parse CRL file: {e:?}")))?
-                .into_iter()
-                .map(|crl| UnparsedCertRevocationList(crl).parse())
-                .collect::<Result<Vec<webpki::OwnedCertRevocationList>, CertRevocationListError>>()
-                .map_err(|e| format!("Failed to parse one or more CRL: {e:?}"))?
-        };
-
-        // Use the custom ServerCertCrlVerifier.
-        let custom_verifier = verify::WebPkiVerifierWithCrl::new(ca_certs, crls);
-        let verifier: Arc<dyn ServerCertVerifier> = Arc::new(custom_verifier);
-
-        // Explicitly want this type annotation here as a compile-time check because
-        // `use_preconfigured_tls()` below accepts the `Any` type as an argument
-        // and downcasts to a ClientConfig at runtime.
-        let tls_config: ClientConfig = ClientConfig::builder()
-            .with_safe_defaults()
-            .with_custom_certificate_verifier(verifier)
-            .with_client_auth_cert(client_cert, client_key)?;
-
-        client_builder = client_builder.use_preconfigured_tls(tls_config);
+        client_builder = client_builder
+            .tls_backend_rustls()
+            .tls_certs_only(ca_certs)
+            .identity(identity)
+            .tls_crls_only(crls);
+    } else {
+        #[cfg(test)]
+        {
+            // Don't panic on empty CA certs even if we use reqwest with rustls feature flags.
+            client_builder = client_builder.tls_danger_accept_invalid_certs(true);
+        }
     }
 
     Ok(client_builder.build()?)
-}
-
-mod verify {
-    use rustls::{
-        client::{verify_server_name, ServerCertVerified, ServerCertVerifier},
-        server::ParsedCertificate,
-        Certificate, Error,
-    };
-
-    // The elements of this module are a 1:1 copy of the upstream
-    // [rustls::verify module](https://github.com/rustls/rustls/blob/v/0.21.7/rustls/src/verify.rs),
-    // but needs to be redifined because they are not public but required to implement a custom
-    // ServerCertVerifier.
-    //
-    // Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-    // https://github.com/rustls/rustls/blob/v/0.21.7/LICENSE-MIT
-    mod rustls_verifier {
-        type SignatureAlgorithms = &'static [&'static webpki::SignatureAlgorithm];
-        /// Which signature verification mechanisms we support.  No particular
-        /// order.
-        pub(super) static SUPPORTED_SIG_ALGS: SignatureAlgorithms = &[
-            &webpki::ECDSA_P256_SHA256,
-            &webpki::ECDSA_P256_SHA384,
-            &webpki::ECDSA_P384_SHA256,
-            &webpki::ECDSA_P384_SHA384,
-            &webpki::ED25519,
-            &webpki::RSA_PSS_2048_8192_SHA256_LEGACY_KEY,
-            &webpki::RSA_PSS_2048_8192_SHA384_LEGACY_KEY,
-            &webpki::RSA_PSS_2048_8192_SHA512_LEGACY_KEY,
-            &webpki::RSA_PKCS1_2048_8192_SHA256,
-            &webpki::RSA_PKCS1_2048_8192_SHA384,
-            &webpki::RSA_PKCS1_2048_8192_SHA512,
-            &webpki::RSA_PKCS1_3072_8192_SHA384,
-        ];
-
-        pub(super) fn pki_error(error: webpki::Error) -> rustls::Error {
-            use rustls::{CertRevocationListError, CertificateError};
-            use std::sync::Arc;
-            use webpki::Error::*;
-            match error {
-                BadDer | BadDerTime => CertificateError::BadEncoding.into(),
-                CertNotValidYet => CertificateError::NotValidYet.into(),
-                CertExpired | InvalidCertValidity => CertificateError::Expired.into(),
-                UnknownIssuer => CertificateError::UnknownIssuer.into(),
-                CertNotValidForName => CertificateError::NotValidForName.into(),
-                CertRevoked => CertificateError::Revoked.into(),
-                IssuerNotCrlSigner => CertRevocationListError::IssuerInvalidForCrl.into(),
-
-                InvalidSignatureForPublicKey
-                | UnsupportedSignatureAlgorithm
-                | UnsupportedSignatureAlgorithmForPublicKey => {
-                    CertificateError::BadSignature.into()
-                }
-
-                InvalidCrlSignatureForPublicKey
-                | UnsupportedCrlSignatureAlgorithm
-                | UnsupportedCrlSignatureAlgorithmForPublicKey => {
-                    CertRevocationListError::BadSignature.into()
-                }
-
-                _ => CertificateError::Other(Arc::new(error)).into(),
-            }
-        }
-    }
-    /// Basicly the same as the [upstream WebPkiVerifier](https://github.com/rustls/rustls/blob/v/0.21.7/rustls/src/verify.rs#L387),
-    /// but instead of passing a empty vector to the [`verify_for_usage()` function](https://github.com/rustls/rustls/blob/v/0.21.7/rustls/src/verify.rs#L352)
-    /// the content of the specfied certificate revocation list file is provided as input.
-    pub struct WebPkiVerifierWithCrl {
-        roots: Vec<Certificate>,
-        crls: Vec<webpki::OwnedCertRevocationList>,
-    }
-
-    impl WebPkiVerifierWithCrl {
-        pub fn new(roots: Vec<Certificate>, crls: Vec<webpki::OwnedCertRevocationList>) -> Self {
-            Self { roots, crls }
-        }
-    }
-
-    impl ServerCertVerifier for WebPkiVerifierWithCrl {
-        fn verify_server_cert(
-            &self,
-            end_entity: &Certificate,
-            intermediates: &[Certificate],
-            server_name: &rustls::ServerName,
-            _scts: &mut dyn Iterator<Item = &[u8]>,
-            ocsp_response: &[u8],
-            now: std::time::SystemTime,
-        ) -> Result<ServerCertVerified, Error> {
-            let cert = webpki::EndEntityCert::try_from(end_entity.0.as_ref()).unwrap();
-
-            let chain: Vec<&[u8]> = intermediates.iter().map(|cert| cert.0.as_ref()).collect();
-            let trust_roots: Vec<webpki::TrustAnchor> = self
-                .roots
-                .iter()
-                .map(|crt| webpki::TrustAnchor::try_from_cert_der(&crt.0).unwrap())
-                .collect();
-            let webpki_now =
-                webpki::Time::try_from(now).map_err(|_| Error::FailedToGetCurrentTime)?;
-
-            #[allow(trivial_casts)] // Cast to &dyn trait is required.
-            let crls = self
-                .crls
-                .iter()
-                .map(|crl| crl as &dyn webpki::CertRevocationList)
-                .collect::<Vec<_>>();
-
-            cert.verify_for_usage(
-                rustls_verifier::SUPPORTED_SIG_ALGS,
-                &trust_roots,
-                &chain,
-                webpki_now,
-                webpki::KeyUsage::server_auth(),
-                crls.as_slice(),
-            )
-            .map_err(rustls_verifier::pki_error)?;
-
-            if !ocsp_response.is_empty() {
-                log::trace!("Unvalidated OCSP response: {:?}", ocsp_response.to_vec());
-            }
-            let cert = ParsedCertificate::try_from(end_entity)?;
-
-            verify_server_name(&cert, server_name)?;
-            Ok(ServerCertVerified::assertion())
-        }
-    }
 }

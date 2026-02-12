@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
 
 pub(super) use deadpool::managed::BuildError as EtcdBuildError;
 use deadpool::managed::PoolError;
@@ -52,18 +48,6 @@ impl fmt::Display for Error {
             SerdeJson(e) => e.fmt(f),
             SclObject(e) => e.fmt(f),
         }
-    }
-}
-
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        // Create a placeholder Axum response.
-        let mut response = StatusCode::INTERNAL_SERVER_ERROR.into_response();
-
-        // Insert the Error into the response.
-        response.extensions_mut().insert(self);
-
-        response
     }
 }
 

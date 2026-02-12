@@ -7,10 +7,8 @@ use aide::transform::{TransformOperation, TransformPathItem};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::response::Result;
-use axum::routing::get;
-use axum::{body::StreamBody, Json};
+use axum::Json;
 use etcd_client::GetOptions;
-use futures::Stream;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -21,7 +19,9 @@ use crate::api::v1::request_params::separation_contexts::ParamsScName;
 use crate::api::v1::request_params::virtual_machines::{NodeQueryFilter, ParamsScAndVmNames};
 use crate::api::v1::response::{AcceptedResponse, CreatedResponse, NoContentResponse, OkResponse};
 use crate::api::v1::separation_contexts::get_sc_by_name;
-use crate::api::v1::{response, validate_url_name_or_sc_parameters, watch_db_resource};
+use crate::api::v1::{
+    response, validate_url_name_or_sc_parameters, watch_db_resource, SclEventStream,
+};
 use crate::api::ServerState;
 use crate::db::SynchronizedAccess;
 use crate::register_scl_route;
@@ -34,18 +34,20 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Get => get_all_vms, docs_get_all_vms
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/vms", docs_vms_api, [
+    register_scl_route!(router, "/scs/{sc_name}/vms", docs_vms_api, [
         HttpMethod::Get => get_all_vms_by_sc, docs_get_all_vms_by_sc
         HttpMethod::Post => create_vm_by_sc, docs_create_vm_by_sc
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/vms/:name", docs_vms_api, [
+    register_scl_route!(router, "/scs/{sc_name}/vms/{name}", docs_vms_api, [
         HttpMethod::Get => get_vm_by_sc, docs_get_vm_by_sc
         HttpMethod::Delete => delete_vm_by_sc, docs_delete_vm_by_sc
         HttpMethod::Put => update_vm_by_sc, docs_update_vm_by_sc
     ]);
 
-    router = router.route("/watch/vms", get(watch_vms));
+    register_scl_route!(router, "/watch/vms", docs_vms_api, [
+        HttpMethod::Get => watch_vms, docs_watch_vms
+    ]);
 
     router
 }
@@ -164,10 +166,14 @@ fn docs_update_vm_by_sc(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_vms(
-    State(state): State<Arc<ServerState>>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>> {
+async fn watch_vms(State(state): State<Arc<ServerState>>) -> SclEventStream {
     watch_db_resource::<VirtualMachine>(state).await
+}
+
+#[cfg(feature = "openapi")]
+fn docs_watch_vms(op: TransformOperation) -> TransformOperation {
+    op.summary("Receive a stream of VM changes")
+        .response::<{ OK.0 }, Json<scl_lib::api_objects::SclEvent<VirtualMachine>>>()
 }
 
 #[cfg(test)]

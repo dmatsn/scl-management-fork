@@ -6,13 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SeparationContext {
     #[serde(flatten)]
@@ -118,8 +115,7 @@ impl SclObject for SeparationContext {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(try_from = "u16")]
 pub struct VlanTag(#[cfg_attr(feature = "openapi", validate(range(min = 1, max = 4094)))] u16);
 
@@ -159,8 +155,7 @@ impl Display for VlanTag {
 /// Provides a list of unused tags that may be used by new separation contexts.
 /// Internal management data that will not be exposed to users.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 pub struct AvailableVlanTags {
     tags: Vec<VlanTag>,
 

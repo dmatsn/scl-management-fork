@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 use std::sync::Arc;
 
-use axum::body::StreamBody;
-use futures::Stream;
+use axum::body::Body;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -26,11 +26,11 @@ pub mod volumes;
 
 pub mod response {
     use axum::extract::rejection::JsonRejection;
-    use axum::headers::{Header, HeaderMap, HeaderValue, Location};
     use axum::http::header::InvalidHeaderValue;
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
     use axum::Json;
+    use headers::{Header, HeaderMap, HeaderValue, Location};
     use scl_lib::api_objects::{
         self, Error as SclObjectError, SclInfo, ValueSpaceExhaustedError as VSEE,
     };
@@ -281,9 +281,16 @@ fn validate_url_name_or_sc_parameters<'a, T: SclObject>(
     }
 }
 
-pub async fn watch_db_resource<'db, 't: 'db, T>(
-    state: Arc<ServerState>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>>
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo))]
+pub struct SclEventStream(Body);
+
+impl IntoResponse for SclEventStream {
+    fn into_response(self) -> Response {
+        self.0.into_response()
+    }
+}
+
+pub async fn watch_db_resource<'db, 't: 'db, T>(state: Arc<ServerState>) -> SclEventStream
 where
     T: SynchronizedAccess<'db, 't, T> + SclObject + Send + Sync + 'static,
 {
@@ -307,7 +314,8 @@ where
         }
     });
 
-    StreamBody::new(ReceiverStream::new(rx))
+    let body = Body::from_stream(ReceiverStream::new(rx));
+    SclEventStream(body)
 }
 
 #[cfg(test)]

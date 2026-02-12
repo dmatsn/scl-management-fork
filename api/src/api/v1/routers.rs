@@ -7,10 +7,8 @@ use aide::transform::{TransformOperation, TransformPathItem};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::response::Result;
-use axum::routing::get;
-use axum::{body::StreamBody, Json};
+use axum::Json;
 use etcd_client::GetOptions;
-use futures::Stream;
 #[cfg(feature = "openapi")]
 use node_lib::aide_helpers::constants::status_code_mappings::{ACCEPTED, CREATED, NO_CONTENT, OK};
 use node_lib::aide_helpers::router::RouterType;
@@ -21,7 +19,9 @@ use crate::api::v1::request_params::routers::ParamsScAndRouterNames;
 use crate::api::v1::request_params::separation_contexts::ParamsScName;
 use crate::api::v1::response::{AcceptedResponse, CreatedResponse, NoContentResponse, OkResponse};
 use crate::api::v1::separation_contexts::get_sc_by_name;
-use crate::api::v1::{response, validate_url_name_or_sc_parameters, watch_db_resource};
+use crate::api::v1::{
+    response, validate_url_name_or_sc_parameters, watch_db_resource, SclEventStream,
+};
 use crate::api::ServerState;
 use crate::db::SynchronizedAccess;
 use crate::register_scl_route;
@@ -34,18 +34,20 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
         HttpMethod::Get => get_all_routers, docs_get_all_routers
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/routers", docs_routers_api, [
+    register_scl_route!(router, "/scs/{sc_name}/routers", docs_routers_api, [
         HttpMethod::Get => get_all_routers_by_sc, docs_get_all_routers_by_sc
         HttpMethod::Post => create_router_by_sc, docs_create_router_by_sc
     ]);
 
-    register_scl_route!(router, "/scs/:sc_name/routers/:name", docs_routers_api, [
+    register_scl_route!(router, "/scs/{sc_name}/routers/{name}", docs_routers_api, [
         HttpMethod::Get => get_router_by_sc, docs_get_router_by_sc
         HttpMethod::Delete => delete_router_by_sc, docs_delete_router_by_sc
         HttpMethod::Put => update_router_by_sc, docs_update_router_by_sc
     ]);
 
-    router = router.route("/watch/routers", get(watch_routers));
+    register_scl_route!(router, "/watch/routers", docs_routers_api, [
+        HttpMethod::Get => watch_routers, docs_watch_routers
+    ]);
 
     router
 }
@@ -147,10 +149,14 @@ fn docs_update_router_by_sc(op: TransformOperation) -> TransformOperation {
         .response_with::<{ NO_CONTENT.0 }, (), _>(|res| res.description(NO_CONTENT.1))
 }
 
-async fn watch_routers(
-    State(state): State<Arc<ServerState>>,
-) -> StreamBody<impl Stream<Item = Result<String, String>>> {
+async fn watch_routers(State(state): State<Arc<ServerState>>) -> SclEventStream {
     watch_db_resource::<Router>(state).await
+}
+
+#[cfg(feature = "openapi")]
+fn docs_watch_routers(op: TransformOperation) -> TransformOperation {
+    op.summary("Receive a stream of router changes")
+        .response::<{ OK.0 }, Json<scl_lib::api_objects::SclEvent<Router>>>()
 }
 
 #[cfg(test)]

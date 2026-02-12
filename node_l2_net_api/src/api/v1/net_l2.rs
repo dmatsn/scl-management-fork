@@ -35,14 +35,14 @@ pub fn routes() -> RouterType<Arc<ServerState>> {
     register_documented_route!(router, "/vlans", docs_vlan, [
         HttpMethod::Post => create_vlan, docs_create_vlan
     ]);
-    register_documented_route!(router, "/vlans/:vlan_tag", docs_vlan, [
+    register_documented_route!(router, "/vlans/{vlan_tag}", docs_vlan, [
         HttpMethod::Get => get_net_namespace_state, docs_get_net_namespace_state
         HttpMethod::Delete => delete_vlan, docs_delete_vlan
     ]);
-    register_documented_route!(router, "/vlans/:vlan_tag/dev", docs_tap_devices, [
+    register_documented_route!(router, "/vlans/{vlan_tag}/dev", docs_tap_devices, [
         HttpMethod::Post => create_tap_device, docs_create_tap_device
     ]);
-    register_documented_route!(router, "/vlans/:vlan_tag/dev/:tap_name", docs_tap_devices, [
+    register_documented_route!(router, "/vlans/{vlan_tag}/dev/{tap_name}", docs_tap_devices, [
         HttpMethod::Delete => delete_tap_device, docs_delete_tap_device
     ]);
 

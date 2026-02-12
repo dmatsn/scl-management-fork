@@ -8,13 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 
 #[cfg(feature = "openapi")]
-use aide::OperationIo;
-#[cfg(feature = "openapi")]
 use schemars::JsonSchema;
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TargetVmStatus {
     #[default]
@@ -39,8 +36,7 @@ impl FromStr for TargetVmStatus {
 
 // Important: Make sure to update `deny_illegal_field_changes` when new fields are added.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualMachine {
     #[serde(flatten)]
@@ -184,8 +180,7 @@ impl SclObject for VirtualMachine {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum VmStatus {
     NotAssigned(NotAssignedStatus),
@@ -216,8 +211,7 @@ impl VmStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum NotAssignedStatus {
     Pending,
@@ -225,8 +219,7 @@ pub enum NotAssignedStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VmCondition {
     pub reserved_resources: Resources,
@@ -235,8 +228,7 @@ pub struct VmCondition {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TransitionInfo {
     pub transition_time: u64,      // TODO do we need to change this?
@@ -251,8 +243,7 @@ impl Default for VmStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LocalStorage {
     /// Size in mebibyte reserved for the volume.
@@ -265,8 +256,7 @@ pub struct LocalStorage {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum BootVolume {
     Volume(SclName),
@@ -274,8 +264,7 @@ pub enum BootVolume {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(OperationIo, JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "openapi", derive(JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VmSpec {
     pub resources: Resources,
