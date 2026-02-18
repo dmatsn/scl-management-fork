@@ -137,37 +137,6 @@ impl CloudHypervisor {
         Ok(())
     }
 
-    /// Returns the [PathBuf] of the VMM configuration file.
-    fn vmm_config_path(&self, uuid: &Uuid) -> PathBuf {
-        self.vmm_data_directory(uuid).join("chv-vmm-config.json")
-    }
-
-    /// Writes the Cloud Hypervisor VMM configuration JSON to a file.
-    fn write_chv_vmm_config_file(&self, uuid: &Uuid, vmm_config: &serde_json::Value) -> Result<()> {
-        serde_json::to_writer_pretty(
-            fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(self.vmm_config_path(uuid))
-                .map_err(|e| {
-                    HypervisorError::Io(format!("Failed to open VMM configuration file: {}", e))
-                })?,
-            &vmm_config,
-        )
-        .map_err(|e| HypervisorError::Io(format!("Failed to write VMM configuration JSON: {}", e)))
-    }
-
-    /// Reads the Cloud Hypervisor VMM configuration JSON from file.
-    fn read_chv_vmm_config_file(&self, uuid: &Uuid) -> Result<serde_json::Value> {
-        serde_json::from_reader(fs::File::open(self.vmm_config_path(uuid)).map_err(|e| {
-            HypervisorError::Io(format!("Failed to open VM configuration file: {}", e))
-        })?)
-        .map_err(|e| {
-            HypervisorError::Parsing(format!("Failed to parse VM configuration JSON: {}", e))
-        })
-    }
-
     /// Translates an [VmConfig] object into a *Cloud Hypervisor VmConfig* JSON string.
     fn vm_create_body_from_config(
         &self,
@@ -422,7 +391,16 @@ impl Hypervisor for CloudHypervisor {
 
         // Create the VM if it does not exist.
         if simple_api_command(&mut socket, "GET", "vm.info", None).is_err() {
-            let vmm_config = self.read_chv_vmm_config_file(uuid)?.to_string();
+            // Generate the CHV VMM config.
+            let volume_paths = vm_config
+                .block_devices
+                .iter()
+                .map(|uuid| self.volume_manager.get_volume_file_path(uuid))
+                .collect::<Vec<_>>();
+            let vmm_config = self
+                .vm_create_body_from_config(&vm_config, volume_paths)
+                .to_string();
+
             let resp = simple_api_command(&mut socket, "PUT", "vm.create", Some(&vmm_config))?;
             info!("PUT: vm.create({}) => {:?}", vmm_config, resp);
         }
@@ -470,18 +448,8 @@ impl Hypervisor for CloudHypervisor {
             return Err(e.into());
         }
 
-        let volume_paths = vm_config
-            .block_devices
-            .iter()
-            .map(|uuid| self.volume_manager.get_volume_file_path(uuid))
-            .collect::<Vec<_>>();
-
         // Write the received SCL VM configuration to a file.
         self.write_vm_config_file(uuid, vm_config)?;
-
-        // Generate the CHV VMM config and store it in a file.
-        let vmm_config = self.vm_create_body_from_config(vm_config, volume_paths);
-        self.write_chv_vmm_config_file(uuid, &vmm_config)?;
 
         // Start the VM if desired.
         if let TargetVmStatus::Running = vm_config.target_state {
