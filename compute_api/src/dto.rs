@@ -189,8 +189,7 @@ pub enum LocalVolume {
 
 /// Represents a PCI passthrough device (VFIO).
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
-#[cfg_attr(feature = "openapi", aide(output))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub struct PciDevice {
     pub path: PathBuf,
