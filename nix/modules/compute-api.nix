@@ -34,6 +34,12 @@ in
       type = lib.types.enum [ "TRACE" "DEBUG" "INFO" "WARN" "ERROR" "OFF" ];
       description = "Any of TRACE, DEBUG, INFO, WARN, ERROR, OFF";
     };
+
+    autoRollback = lib.mkOption {
+      default = true;
+      type = lib.types.bool;
+      description = "Roll back changes automatically after live updates failed partially.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -50,6 +56,7 @@ in
         COMPUTE_API_PORT = "${toString cfg.port}";
         COMPUTE_API_LOG_LEVEL = cfg.logLevel;
         COMPUTE_API_CLOUD_HYPERVISOR__KERNEL_FIRMWARE = "${cloud-hypervisor-firmware}/hypervisor-fw";
+        COMPUTE_API_CLOUD_HYPERVISOR__AUTO_ROLLBACK = lib.boolToString cfg.autoRollback;
       };
 
       serviceConfig.Restart = "always";

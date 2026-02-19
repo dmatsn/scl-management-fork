@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: EUPL-1.2
 use api_client::simple_api_full_command_and_response as simple_api_command;
 use async_trait::async_trait;
-use log::{error, info, warn};
-use node_lib::manager_utils::{linux_networking::ip_netns, run_command};
+use log::{debug, error, info, warn};
+use node_lib::manager_utils::{
+    linux_networking::{ip_link, ip_netns},
+    run_command,
+};
 use scl_lib::LogError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 use crate::dto::{NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
+use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
@@ -26,6 +33,8 @@ pub struct CloudHypervisorConfig {
     pub data_dir: PathBuf,
     /// Path to the hypervisor kernel firmware.
     pub kernel_firmware: PathBuf,
+    /// Roll back changes automatically after live updates failed partially.
+    auto_rollback: bool,
 }
 
 impl Default for CloudHypervisorConfig {
@@ -36,13 +45,14 @@ impl Default for CloudHypervisorConfig {
             log_dir: PathBuf::from("/var/log/compute-api/vms"),
             data_dir: PathBuf::from("/var/lib/compute-api/vms"),
             kernel_firmware: current_dir.join("hypervisor-fw"),
+            auto_rollback: true,
         }
     }
 }
 
 /// Represents a Cloud Hypervisor instance and implements the [Hypervisor] for realworld
 /// interaction.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CloudHypervisor {
     /// Base directory where the run-time data such as PID and socket files of all VMMs are stored.
     runtime_dir: PathBuf,
@@ -53,18 +63,39 @@ pub struct CloudHypervisor {
     // Path of the Cloud Hypervisor kernel firmware file.
     kernel_firmware: PathBuf,
 
+    /// Used to reserve and free volumes.
     volume_manager: VolumeManager,
+
+    /// Manages locks and shared resources such as vCPU and RAM across VMs.
+    vm_resource_tracker: Arc<Mutex<VmResourceTracker>>,
+
+    /// Roll back changes automatically after live updates failed partially.
+    auto_rollback: bool,
+}
+
+// Tracks resource consumption of VMs and write accesses.
+#[derive(Debug)]
+struct VmResourceTracker {
+    // Map of VM UUIDs to a mutex used to synchronize write changes
+    // (creation, update, delete) of each VM in order to avoid some corner cases.
+    write_locks: HashMap<Uuid, Arc<Mutex<()>>>,
 }
 
 impl CloudHypervisor {
     /// Constructs and returns a [CloudHypervisor] object.
     pub fn new(chv_config: &CloudHypervisorConfig, volume_manager: VolumeManager) -> Self {
+        let vm_resource_tracker = Arc::new(Mutex::new(VmResourceTracker {
+            write_locks: HashMap::new(),
+        }));
+
         Self {
             runtime_dir: chv_config.runtime_dir.clone(),
             log_dir: chv_config.log_dir.clone(),
             data_dir: chv_config.data_dir.clone(),
             kernel_firmware: chv_config.kernel_firmware.clone(),
             volume_manager,
+            vm_resource_tracker,
+            auto_rollback: chv_config.auto_rollback,
         }
     }
 
@@ -336,6 +367,180 @@ impl CloudHypervisor {
         info!("Cloud Hypervisor stopped.");
         Ok(())
     }
+
+    /// Creates a VM.
+    async fn _vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        // Create the VMM data directory.
+        let vmm_data_dir = self.vmm_data_directory(uuid);
+        fs::create_dir_all(&vmm_data_dir)
+            .map_err(|e| HypervisorError::Io(format!("Failed to create data directory: {}", e)))?;
+
+        // Reserve volumes.
+        self.volume_manager
+            .reserve_volumes(uuid, vmm_data_dir.as_path(), &vm_config.block_devices)
+            .await
+            .inspect_err(|_| {
+                // One or more volumes do not exist or are used by another VM.
+                // Delete VMM data directory before propagating the error.
+                let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
+            })?;
+
+        // Write the received SCL VM configuration to a file.
+        self.write_vm_config_file(uuid, vm_config)?;
+
+        // Start the VM if desired.
+        if let TargetVmStatus::Running = vm_config.target_state {
+            self.vm_start(uuid).await?;
+        }
+
+        Ok(())
+    }
+
+    /// Updates a running VM from `old_config` to `new_config`. The `is_rollback` flag is used in
+    /// recursive calls and must only be set to `true` during rollback attempts.
+    ///
+    /// It is assumed that all volumes are currently reserved for the VM.
+    async fn _vm_live_update(
+        &self,
+        uuid: &Uuid,
+        old_config: &VmConfig,
+        new_config: &VmConfig,
+        is_rollback: bool,
+    ) -> Result<()> {
+        // Check that live update limitations don't apply (especially via the delta).
+        let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
+            "Can't run a live update against a stopped VM".to_string(),
+        ))?;
+        let delta = LiveVmUpdateDelta::try_from(old_config, new_config)?;
+
+        let update_instructions = delta.to_vmm_request_parts(&chv_vm_info, &self.volume_manager)?;
+        let mut socket = self.vmm_connect(uuid)?;
+
+        use HypervisorError::*;
+        let r = LiveVmUpdateDelta::run(uuid, &mut socket, &update_instructions).await;
+        match (self.auto_rollback, is_rollback, r) {
+            (_, false, Ok(())) => {
+                info!("Live update of {} succeeded", uuid);
+                Ok(())
+            }
+            (_, false, Err((0, e))) => {
+                // Even if auto_rollback is configured, we can't roll back 0 changes.
+                warn!("Live update of {} failed with 0 changes: {}", uuid, e);
+                Err(LiveUpdateFailedWithoutDrift(format!(
+                    "Failed because of {e}"
+                )))
+            }
+            (false, false, Err((_n, e))) => {
+                // Rollback is disabled.
+                warn!("Live update of {uuid} failed and configuration drift occurred: {e}");
+                let msg = r#"Live update partially failed and configuration drift is likely. "
+                  "You can recover by stopping the VM and performing another update."#;
+                Err(LiveUpdateFailedWithDrift(msg.to_string()))
+            }
+            (true, false, Err((_n, e))) => {
+                warn!("Attempting rollback of {} due to {}", uuid, e);
+                // Live update from vm.info -> old_config.
+                let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
+                    "Can't run a live update against a stopped VM".to_string(),
+                ))?;
+                Box::pin(self._vm_live_update(uuid, &chv_vm_info.to_vm_config()?, old_config, true))
+                    .await
+            }
+            (_, true, Ok(())) => {
+                info!("Auto rollback of {} succeeded", uuid);
+                // Since the original update request failed, we still need to return an error to the user.
+                Err(LiveUpdateFailedWithoutDrift(
+                    "Live update failed, but the VM should be in the same state as before."
+                        .to_string(),
+                ))
+            }
+            (_, true, Err((_n, e))) => {
+                warn!("Rollback of {} failed due to {}", uuid, e);
+                let msg = r#"Live update failed and rollback was not able to recover. "
+                  "Please recover by stopping the VM and performing another update."#;
+                Err(LiveUpdateFailedWithDrift(msg.to_string()))
+            }
+        }
+    }
+
+    /// Deletes the VM using `vm.delete`. Does not stop the VMM.
+    async fn _vm_delete(&self, uuid: &Uuid) -> Result<()> {
+        if !self.vm_config_path(uuid).exists() {
+            return Err(HypervisorError::VmNotFound);
+        }
+
+        if let Ok(mut socket) = self.vmm_connect(uuid) {
+            let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
+            info!("PUT: vm.delete() => {:?}", resp);
+        }
+
+        Ok(())
+    }
+
+    /// Partial validation of [`VmConfig`]. Does not check anything related to volumes.
+    fn validate_vm_config_partially(vm_config: &VmConfig) -> Result<()> {
+        // TODO extend validation as much as possible to prevent errors:
+        // - check if tap device is already used by another VM
+        // - check if pci device is already used by another VM
+
+        if vm_config.block_devices.is_empty() {
+            return Err(BadInputs("VM needs at least 1 volume".to_string()));
+        }
+
+        if vm_config.network_devices.is_empty() {
+            return Err(BadInputs("VM needs at least 1 network device".to_string()));
+        }
+
+        for NetworkDevice::Tap(TapNetDevice { name, netns, .. }) in &vm_config.network_devices {
+            if !ip_link::device_exists(run_command, name, netns.as_deref())
+                .map_err(|e| HypervisorError::Io(e.to_string()))?
+            {
+                let netns = netns.as_deref().unwrap_or("default");
+                info!("Tap device {name} in netns {netns} does not exist an will be created by the hypervisor.");
+            }
+        }
+
+        for PciDevice { path } in &vm_config.pci_devices {
+            if !path.exists() {
+                return Err(BadInputs(format!(
+                    "PCI devices {} does not exist",
+                    path.to_string_lossy()
+                )));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Returns the CHV's [`chv_api_types::VmInfo`] for the given UUID, or `None` if the VM is not running.
+    /// Raises an error if the VM does not exist.
+    async fn vm_info(&self, uuid: &Uuid) -> Result<Option<chv_api_types::VmInfo>> {
+        if !self.vm_config_path(uuid).exists() {
+            return Err(HypervisorError::VmNotFound);
+        }
+
+        match self.vmm_connect(uuid) {
+            // If it is possible to connect to the socket, the VMM process exists and the
+            // status of the VM can be determined from the response of an info request.
+            Ok(mut socket) => match simple_api_command(&mut socket, "GET", "vm.info", None) {
+                Err(api_client::Error::ServerResponse(
+                    api_client::StatusCode::InternalServerError,
+                    Some(m),
+                )) if m.contains("VM is not created") => Ok(None),
+                Err(e) => Err(HypervisorError::from(e)),
+                Ok(None) => Ok(None),
+                Ok(Some(resp)) => {
+                    info!("GET: vm.info() => {:?}", resp);
+                    let info: chv_api_types::VmInfo = serde_json::from_str(&resp).map_err(|e| {
+                        HypervisorError::Parsing(format!("Failed to parse JSON string: {}", e))
+                    })?;
+                    Ok(Some(info))
+                }
+            },
+            // If the connection fails, the VMStatus is Stopped.
+            Err(_) => Ok(None),
+        }
+    }
 }
 
 #[async_trait]
@@ -369,8 +574,12 @@ impl Hypervisor for CloudHypervisor {
         }
 
         // Return if the VM is already running.
-        let status = self.vm_status(uuid).await?;
-        if status.status == VmStatus::Running {
+        if let Ok(Vm {
+            status: VmStatus::Running,
+            ..
+        }) = self.vm_status(uuid).await
+        {
+            debug!("VM START: nothing to do, VM is already running!");
             return Ok(());
         }
 
@@ -411,61 +620,95 @@ impl Hypervisor for CloudHypervisor {
         Ok(())
     }
 
-    async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
-        // The current logic does not support proper VM-updates, yet.
-        if self.vm_config_path(uuid).exists() {
-            return Err(HypervisorError::BadInputs(
-                "VM updates are not permitted".to_string(),
-            ));
+    async fn vm_put(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        CloudHypervisor::validate_vm_config_partially(vm_config)?;
+
+        // LATER: check / reserve vCPU / RAM resources here.
+
+        // If no persistent file exists: Create VM and return.
+        if !self.vm_config_path(uuid).exists() {
+            return self._vm_create(uuid, vm_config).await; // Also handles volumes.
         }
 
-        if vm_config.block_devices.is_empty() {
-            return Err(HypervisorError::BadInputs(
-                "VM needs at least 1 volume".to_string(),
-            ));
-        }
-
-        if vm_config.network_devices.is_empty() {
-            return Err(HypervisorError::BadInputs(
-                "VM needs at least 1 network device".to_string(),
-            ));
-        }
-
-        // Create the VMM data directory.
+        let vm_status = self.vm_status(uuid).await?;
+        let target_status = &vm_config.target_state;
         let vmm_data_dir = self.vmm_data_directory(uuid);
-        fs::create_dir_all(&vmm_data_dir)
-            .map_err(|e| HypervisorError::Io(format!("Failed to create data directory: {}", e)))?;
 
-        // Reserve volumes.
-        if let Err(e) = self
-            .volume_manager
+        // Ensure that all volumes of the new config can be used by this VM.
+        self.volume_manager
             .reserve_volumes(uuid, vmm_data_dir.as_path(), &vm_config.block_devices)
-            .await
-        {
-            // One or more volumes do not exist or are used by another VM.
-            // Delete VMM data directory before propagating the error.
-            let _ = fs::remove_dir_all(self.vmm_data_directory(uuid)).log_err();
-            return Err(e.into());
+            .await?;
+
+        let (unused_old_vols, newly_added_vols) = LiveVmUpdateDelta::exclusive_elements(
+            &vm_status.config.block_devices, // Volumes of current config.
+            &vm_config.block_devices,        // Volumes of new config.
+        );
+        let free_unused_old_volumes = || async {
+            self.volume_manager
+                .free_volumes(&unused_old_vols)
+                .await
+                .map_err(|e| HypervisorError::Io(e.to_string()))
+        };
+
+        use VmStatus::*;
+        // Note: Releasing volumes that are not required anymore can be recovered by
+        // a service restart, thus we do it after the new VmConfig has been written to disk.
+        match (vm_status.status, target_status) {
+            (Stopped | Failed, TargetVmStatus::Stopped) => {
+                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                self.write_vm_config_file(uuid, vm_config)?;
+                free_unused_old_volumes().await?;
+            }
+            (Stopped | Failed, TargetVmStatus::Running) => {
+                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                self.write_vm_config_file(uuid, vm_config)?;
+                free_unused_old_volumes().await?;
+                self.vm_start(uuid).await?;
+            }
+            (Running, TargetVmStatus::Stopped) => {
+                self.vm_graceful_shutdown(uuid).await?;
+                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                self.write_vm_config_file(uuid, vm_config)?;
+                free_unused_old_volumes().await?;
+            }
+            (Running, TargetVmStatus::Running) => {
+                use HypervisorError::*;
+                match self
+                    ._vm_live_update(uuid, &vm_status.config, vm_config, false)
+                    .await
+                {
+                    e @ Err(LiveUpdateFailedWithoutDrift(_)) => {
+                        // Undo the reservation for volumes that were exclusive for the new VmConfig.
+                        self.volume_manager
+                            .free_volumes(&newly_added_vols)
+                            .await
+                            .map_err(|e| HypervisorError::Io(e.to_string()))?;
+                        e?
+                    }
+                    e @ Err(_) => {
+                        // We don't know what exactly went wrong, so we don't release any volumes.
+                        e?
+                    }
+                    Ok(_) => {
+                        self.write_vm_config_file(uuid, vm_config)?;
+                        free_unused_old_volumes().await?
+                    }
+                }
+            }
         }
 
-        // Write the received SCL VM configuration to a file.
-        self.write_vm_config_file(uuid, vm_config)?;
-
-        // Start the VM if desired.
-        if let TargetVmStatus::Running = vm_config.target_state {
-            self.vm_start(uuid).await?;
-        }
-
+        info!("Update of {uuid} succeeded!");
         Ok(())
     }
 
     async fn vm_delete(&self, uuid: &Uuid) -> Result<()> {
-        let _ = self.read_vm_config_file(uuid)?;
-        if let Ok(mut socket) = self.vmm_connect(uuid) {
-            let resp = simple_api_command(&mut socket, "PUT", "vm.delete", None)?;
-            info!("PUT: vm.delete() => {:?}", resp);
-        }
+        self._vm_delete(uuid).await?;
         self.vmm_stop(uuid).await?;
+
+        // Remove the VM's UUID from our write locks - mainly to free some memory.
+        let mut tracker = self.vm_resource_tracker.lock().await;
+        tracker.write_locks.remove(uuid);
+
         Ok(())
     }
 
@@ -474,30 +717,10 @@ impl Hypervisor for CloudHypervisor {
         // the VM does not exist either and an error is returned.
         let config = self.read_vm_config_file(uuid)?;
 
-        let status = match self.vmm_connect(uuid) {
-            // If it is possible to connect to the socket, the VMM process exists and the
-            // status of the VM can be determined from the response of an info request.
-            Ok(mut socket) => {
-                let resp = simple_api_command(&mut socket, "GET", "vm.info", None)?
-                    .ok_or_else(|| HypervisorError::Vmm("VM not found.".to_string()))?;
-
-                info!("GET: vm.info() => {:?}", resp);
-
-                let info: Value = serde_json::from_str(&resp).map_err(|e| {
-                    HypervisorError::Parsing(format!("Failed to parse JSON string: {}", e))
-                })?;
-
-                match info["state"].as_str() {
-                    // Maps the CHV state `Created` to Compute API `Stopped` because the is no `Created` state.
-                    Some("Created") => VmStatus::Stopped,
-                    Some("Paused") => VmStatus::Stopped,
-                    Some("Running") => VmStatus::Running,
-                    Some("Shutdown") => VmStatus::Stopped,
-                    _ => return Err(HypervisorError::Parsing("Invalid local state".to_string())),
-                }
-            }
-            // If the connection fails, the VMStatus is Stopped.
-            Err(_) => VmStatus::Stopped,
+        let status = if let Some(status) = self.vm_info(uuid).await? {
+            status.to_vm_status()
+        } else {
+            VmStatus::Stopped
         };
 
         Ok(Vm { status, config })
@@ -540,12 +763,731 @@ impl Hypervisor for CloudHypervisor {
         info!("PUT: vm.power-button() => {:?}", resp);
         Ok(())
     }
+
+    async fn write_lock(&self, uuid: &Uuid) -> OwnedMutexGuard<()> {
+        let vm_lock = {
+            // Lock outer structure in order to access the map.
+            let mut tracker = self.vm_resource_tracker.lock().await;
+
+            // Retrieve the lock; create VM entry if necessary.
+            tracker
+                .write_locks
+                .entry(*uuid)
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        }; // Released map lock.
+
+        // Return an owned handle of the mutex that can be held across .awaits.
+        vm_lock.lock_owned().await
+    }
+}
+
+/// Captures the logical delta instructions used to update a VM from an old [`VmConfig`]
+/// to a new [`VmConfig`]. Ignores the target state.
+#[derive(Debug, Default, PartialEq)]
+struct LiveVmUpdateDelta {
+    /// Network devices to add.
+    attach_net_devs: Vec<NetworkDevice>,
+    /// Network devices to remove.
+    detach_net_devs: Vec<NetworkDevice>,
+    /// Volumes to add.
+    attach_volumes: Vec<Uuid>,
+    /// Volumes to remove.
+    detach_volumes: Vec<Uuid>,
+    /// PCI devices to add.
+    attach_pci_devs: Vec<PciDevice>,
+    /// PCI devices to remove.
+    detach_pci_devs: Vec<PciDevice>,
+    /// New vCPU and RAM MiB amount. None if it should remain unchanged.
+    new_vcpu_and_ram_mib: Option<(u32, u32)>,
+}
+
+impl LiveVmUpdateDelta {
+    /// Returns the set differences `vec_a - vec_b` and `vec_b - vec_a` as a tuple.
+    fn exclusive_elements<T: Clone + PartialEq>(vec_a: &[T], vec_b: &[T]) -> (Vec<T>, Vec<T>) {
+        let only_in_a = vec_a
+            .iter()
+            .filter(|a| !vec_b.contains(a))
+            .cloned()
+            .collect();
+        let only_in_b = vec_b
+            .iter()
+            .filter(|b| !vec_a.contains(b))
+            .cloned()
+            .collect();
+        (only_in_a, only_in_b)
+    }
+
+    fn try_from(old: &VmConfig, new: &VmConfig) -> Result<Self> {
+        if let TargetVmStatus::Stopped = new.target_state {
+            return Err(Application(
+                "VM is stopped, no need for live updates!".to_string(),
+            ));
+        }
+
+        if new.vcpu > old.vcpu || new.memory_mb > old.memory_mb {
+            return Err(BadInputs("Can't hot-plug more vCPU cores or RAM that initially configured. Please stop the VM and try again.".to_string()));
+        }
+
+        if new.vcpu_kvm_hyperv != old.vcpu_kvm_hyperv {
+            return Err(BadInputs(
+                "Can't change Hyper-V emulation flag during updates".to_string(),
+            ));
+        }
+
+        let net_dev_diff = Self::exclusive_elements(&old.network_devices, &new.network_devices);
+        let vol_dev_diff = Self::exclusive_elements(&old.block_devices, &new.block_devices);
+        let pci_dev_diff = Self::exclusive_elements(&old.pci_devices, &new.pci_devices);
+
+        let new_vcpu_and_ram = if (old.vcpu, old.memory_mb) == (new.vcpu, new.memory_mb) {
+            None
+        } else {
+            Some((new.vcpu, new.memory_mb))
+        };
+
+        Ok(Self {
+            detach_net_devs: net_dev_diff.0,
+            attach_net_devs: net_dev_diff.1,
+            detach_volumes: vol_dev_diff.0,
+            attach_volumes: vol_dev_diff.1,
+            detach_pci_devs: pci_dev_diff.0,
+            attach_pci_devs: pci_dev_diff.1,
+            new_vcpu_and_ram_mib: new_vcpu_and_ram,
+        })
+    }
+
+    /// Converts the logical delta into a list of CHV API request parts,
+    /// with the first element being the VMM `PUT` endpoint like `"vm.add-net"` and the
+    /// second element being the JSON body that should be used as a request body.
+    fn to_vmm_request_parts(
+        &self,
+        chv_vm_info: &chv_api_types::VmInfo,
+        vol_manager: &VolumeManager,
+    ) -> Result<Vec<(&'static str, Value)>> {
+        let mut instructions = vec![];
+
+        // Add instructions for attaching network devices.
+        for NetworkDevice::Tap(tap) in &self.attach_net_devs {
+            let req_body = match &tap.mac {
+                None => json!({ "tap": &tap.name }),
+                Some(mac) => json!({ "tap": tap.name, "mac": &mac }),
+            };
+            instructions.push(("vm.add-net", req_body));
+        }
+
+        // Add instructions for attaching volumes.
+        for volume_uuid in &self.attach_volumes {
+            let vol_path = vol_manager.get_volume_file_path(volume_uuid);
+            let req_body = json!({ "path": vol_path.to_string_lossy(), "readonly": false });
+            instructions.push(("vm.add-disk", req_body));
+        }
+
+        // Add instructions for attaching PCI devices.
+        for pci_dev in &self.attach_pci_devs {
+            let req_body = json!({ "path": &pci_dev.path });
+            instructions.push(("vm.add-device", req_body));
+        }
+
+        // Add instructions for detaching disks and network devices via their internal IDs.
+        let ids_to_remove: Vec<String> = self
+            .detach_net_devs
+            .iter()
+            .map(|NetworkDevice::Tap(TapNetDevice { name, .. })| {
+                chv_vm_info
+                    .get_net_device_id(name)
+                    .ok_or(Application(format!("Tap {} not found in vm.info", name)))
+            })
+            .chain(self.detach_volumes.iter().map(|uuid| {
+                chv_vm_info
+                    .get_disk_id(uuid)
+                    .ok_or(Application(format!("Uuid {} not found in vm.info", uuid)))
+            }))
+            .chain(self.detach_pci_devs.iter().map(|dev| {
+                chv_vm_info
+                    .get_pci_device_id(&dev.path)
+                    .ok_or(Application(format!(
+                        "PCI device {} not found in vm.info",
+                        &dev.path.to_string_lossy()
+                    )))
+            }))
+            .collect::<std::result::Result<Vec<_>, HypervisorError>>()?;
+        for device_id in ids_to_remove {
+            instructions.push(("vm.remove-device", json!({"id": device_id})));
+        }
+
+        // Add instructions for adjusting vCPU / RAM. It's important that this is
+        // the last update instruction since it can effectively break rollbacks
+        // otherwise (see LiveVmUpdateDelta::try_from).
+        if let Some((vcpu, ram_mib)) = &self.new_vcpu_and_ram_mib {
+            let req_body = json!({
+                "desired_vcpus": vcpu,
+                "desired_ram": (*ram_mib as u64) * 1024 * 1024 // Convert MiB to Byte.
+            });
+            instructions.push(("vm.resize", req_body));
+        }
+
+        Ok(instructions)
+    }
+
+    /// Executes the request `instructions` created via [`Self::to_vmm_request_parts`] via
+    /// the provided `socket`. `vm_uuid` is only used for logging. In case of errors, returns the
+    /// number of successful instructions and the error.
+    async fn run(
+        vm_uuid: &Uuid,
+        socket: &mut UnixStream,
+        instructions: &Vec<(&'static str, Value)>,
+    ) -> std::result::Result<(), (usize, HypervisorError)> {
+        for (i, (endpoint, req_body)) in instructions.iter().enumerate() {
+            let msg =
+                format!("Live update of VM {vm_uuid} for PUT {endpoint} with body {req_body}");
+            match simple_api_command(socket, "PUT", endpoint, Some(&req_body.to_string())) {
+                Ok(resp) => {
+                    info!("{msg} succeeded => {:?}", resp)
+                }
+                Err(e) => {
+                    warn!("{msg} failed: {e}");
+                    return Err((i, HypervisorError::from(e)));
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// API resources communicated via the CHV API. Any fields that are currently not relevant
+/// for the Compute API were omitted.
+mod chv_api_types {
+    use super::Result;
+    use crate::dto::{
+        MacAddress, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, VmConfig, VmStatus,
+    };
+    use crate::hypervisors::HypervisorError;
+    use serde::Deserialize;
+    use std::path::{Path, PathBuf};
+    use uuid::Uuid;
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct VmInfo {
+        pub config: Config,
+        pub state: State,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub enum State {
+        Created,
+        Running,
+        Shutdown,
+        Paused,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Config {
+        pub cpus: Cpus,
+        pub memory: Memory,
+        #[serde(default, deserialize_with = "null_to_empty_vec")]
+        pub disks: Vec<Disk>,
+        #[serde(default, deserialize_with = "null_to_empty_vec")]
+        pub net: Vec<Net>,
+        #[serde(default, deserialize_with = "null_to_empty_vec")]
+        pub devices: Vec<Device>,
+    }
+
+    /// Reduces `Option<Vec<T>>` to `Vec<T>`.
+    fn null_to_empty_vec<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+        T: Deserialize<'de>,
+    {
+        Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Cpus {
+        pub boot_vcpus: u32,
+        #[serde(default)]
+        pub kvm_hyperv: bool,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Memory {
+        pub size: u64,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Disk {
+        pub path: PathBuf,
+        pub id: String,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Net {
+        pub tap: String,
+        pub mac: Option<MacAddress>,
+        pub host_mac: Option<MacAddress>,
+        pub id: String,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct Device {
+        pub path: PathBuf,
+        pub id: String,
+    }
+
+    impl VmInfo {
+        pub fn to_vm_status(&self) -> VmStatus {
+            match self.state {
+                State::Created => VmStatus::Stopped,
+                State::Paused => VmStatus::Stopped,
+                State::Running => VmStatus::Running,
+                State::Shutdown => VmStatus::Stopped,
+            }
+        }
+
+        /// Only intended for detecting configuration drifts!
+        ///
+        /// Note: `target_state` value is arbitrary and should be ignored.
+        pub fn to_vm_config(&self) -> Result<VmConfig> {
+            // Retrieve volume UUIDs from full disk paths.
+            let block_devices: Result<Vec<Uuid>> = self
+                .config
+                .disks
+                .iter()
+                .map(|disk| {
+                    disk.path
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .and_then(|name| Uuid::parse_str(&name.to_string_lossy()).ok())
+                        .ok_or(HypervisorError::Io(
+                            "Unexpected volume path reported by vm.info".to_string(),
+                        ))
+                })
+                .collect();
+
+            let network_devices: Vec<NetworkDevice> = self
+                .config
+                .net
+                .iter()
+                .map(|net| {
+                    NetworkDevice::Tap(TapNetDevice {
+                        name: net.tap.clone(),
+                        netns: None,
+                        mac: net.mac.clone(),
+                    })
+                })
+                .collect();
+
+            let pci_devices: Vec<PciDevice> = self
+                .config
+                .devices
+                .iter()
+                .map(|dev| PciDevice {
+                    path: dev.path.clone(),
+                })
+                .collect();
+
+            Ok(VmConfig {
+                vcpu: self.config.cpus.boot_vcpus,
+                vcpu_kvm_hyperv: self.config.cpus.kvm_hyperv,
+                memory_mb: (self.config.memory.size / (1024 * 1024)) as u32,
+                block_devices: block_devices?,
+                network_devices,
+                pci_devices,
+                target_state: TargetVmStatus::Running, // TODO ???
+            })
+        }
+
+        pub fn get_disk_id(&self, volume_uuid: &Uuid) -> Option<String> {
+            self.config
+                .disks
+                .iter()
+                .find(|disk| {
+                    disk.path
+                        .to_string_lossy()
+                        .contains(&volume_uuid.to_string())
+                })
+                .map(|disk| disk.id.clone())
+        }
+
+        pub fn get_net_device_id(&self, tap_name: &str) -> Option<String> {
+            self.config
+                .net
+                .iter()
+                .find(|net| net.tap == tap_name)
+                .map(|net| net.id.clone())
+        }
+
+        pub fn get_pci_device_id(&self, pci_path: &Path) -> Option<String> {
+            self.config
+                .devices
+                .iter()
+                .find(|dev| dev.path == pci_path)
+                .map(|dev| dev.id.clone())
+        }
+    }
+
+    #[cfg(test)]
+    pub mod test {
+        use super::*;
+        use serde_json::Value;
+        use uuid::Uuid;
+
+        /// Example response returned from the `vm.info` endpoint.
+        fn chv_vm_info_value() -> Value {
+            let vm_info = r#"
+            {
+              "config": {
+                "cpus": {
+                  "boot_vcpus": 1,
+                  "max_vcpus": 1,
+                  "topology": null,
+                  "kvm_hyperv": false,
+                  "max_phys_bits": 46,
+                  "affinity": null,
+                  "features": {
+                    "amx": false
+                  }
+                },
+                "memory": {
+                  "size": 1073741824,
+                  "mergeable": false,
+                  "hotplug_method": "Acpi",
+                  "hotplug_size": null,
+                  "hotplugged_size": null,
+                  "shared": false,
+                  "hugepages": false,
+                  "hugepage_size": null,
+                  "prefault": false,
+                  "zones": null,
+                  "thp": true
+                },
+                "payload": {
+                  "firmware": null,
+                  "kernel": "/nix/store/fszj8lhq3ggsjwa89w2b4xyvi9z69gfc-cloud-hypervisor-rust-fw-0.5.0/hypervisor-fw",
+                  "cmdline": "console=ttyS0",
+                  "initramfs": null
+                },
+                "rate_limit_groups": null,
+                "disks": [
+                  {
+                    "path": "/foo/00000000-0000-0000-0000-000000000005/volume",
+                    "readonly": false,
+                    "direct": false,
+                    "iommu": false,
+                    "num_queues": 1,
+                    "queue_size": 128,
+                    "vhost_user": false,
+                    "vhost_socket": null,
+                    "rate_limit_group": null,
+                    "rate_limiter_config": null,
+                    "id": "_disk42",
+                    "disable_io_uring": false,
+                    "disable_aio": false,
+                    "pci_segment": 0,
+                    "serial": null,
+                    "queue_affinity": null
+                  },
+                  {
+                    "path": "/foo/00000000-0000-0000-0000-000000000007/volume",
+                    "readonly": false,
+                    "direct": false,
+                    "iommu": false,
+                    "num_queues": 1,
+                    "queue_size": 128,
+                    "vhost_user": false,
+                    "vhost_socket": null,
+                    "rate_limit_group": null,
+                    "rate_limiter_config": null,
+                    "id": "_disk84",
+                    "disable_io_uring": false,
+                    "disable_aio": false,
+                    "pci_segment": 0,
+                    "serial": null,
+                    "queue_affinity": null
+                  }
+                ],
+                "net": [
+                  {
+                    "tap": "tapvm01",
+                    "ip": null,
+                    "mask": null,
+                    "mac": "50:52:54:43:4c:31",
+                    "host_mac": "2a:af:74:b0:76:fa",
+                    "mtu": null,
+                    "iommu": false,
+                    "num_queues": 2,
+                    "queue_size": 256,
+                    "vhost_user": false,
+                    "vhost_socket": null,
+                    "vhost_mode": "Client",
+                    "id": "_net33",
+                    "fds": null,
+                    "rate_limiter_config": null,
+                    "pci_segment": 0,
+                    "offload_tso": true,
+                    "offload_ufo": true,
+                    "offload_csum": true
+                  }
+                ],
+                "rng": {
+                  "src": "/dev/urandom",
+                  "iommu": false
+                },
+                "balloon": null,
+                "fs": null,
+                "pmem": null,
+                "serial": {
+                  "file": null,
+                  "mode": "Tty",
+                  "iommu": false,
+                  "socket": null
+                },
+                "console": {
+                  "file": null,
+                  "mode": "Off",
+                  "iommu": false,
+                  "socket": null
+                },
+                "debug_console": {
+                  "file": null,
+                  "mode": "Off",
+                  "iobase": 233
+                },
+                "devices": [
+                  {
+                    "path": "/blubb",
+                    "id": "_device9001"
+                  },
+                  {
+                    "path": "/beep",
+                    "id": "_device9002"
+                  }
+                ],
+                "user_devices": null,
+                "vdpa": null,
+                "vsock": null,
+                "pvpanic": false,
+                "iommu": false,
+                "numa": null,
+                "watchdog": false,
+                "pci_segments": null,
+                "platform": null,
+                "tpm": null,
+                "landlock_enable": false,
+                "landlock_rules": null
+              },
+              "state": "Running",
+              "memory_actual_size": 1073741824,
+              "device_tree": {
+                "_virtio-pci-_disk0": {
+                  "id": "_virtio-pci-_disk0",
+                  "resources": [
+                    {
+                      "PciBar": {
+                        "index": 0,
+                        "base": 3891789824,
+                        "size": 524288,
+                        "type_": "Mmio32",
+                        "prefetchable": false
+                      }
+                    }
+                  ],
+                  "parent": null,
+                  "children": ["_disk0"],
+                  "pci_bdf": "0000:00:01.0"
+                },
+                "_disk0": {
+                  "id": "_disk0",
+                  "resources": [],
+                  "parent": "_virtio-pci-_disk0",
+                  "children": [],
+                  "pci_bdf": null
+                },
+                "_virtio-pci-_disk1": {
+                  "id": "_virtio-pci-_disk1",
+                  "resources": [
+                    {
+                      "PciBar": {
+                        "index": 0,
+                        "base": 3891265536,
+                        "size": 524288,
+                        "type_": "Mmio32",
+                        "prefetchable": false
+                      }
+                    }
+                  ],
+                  "parent": null,
+                  "children": ["_disk1"],
+                  "pci_bdf": "0000:00:02.0"
+                },
+                "_disk1": {
+                  "id": "_disk1",
+                  "resources": [],
+                  "parent": "_virtio-pci-_disk1",
+                  "children": [],
+                  "pci_bdf": null
+                },
+                "_virtio-pci-_net2": {
+                  "id": "_virtio-pci-_net2",
+                  "resources": [
+                    {
+                      "PciBar": {
+                        "index": 0,
+                        "base": 70364448686080,
+                        "size": 524288,
+                        "type_": "Mmio64",
+                        "prefetchable": false
+                      }
+                    }
+                  ],
+                  "parent": null,
+                  "children": ["_net2"],
+                  "pci_bdf": "0000:00:03.0"
+                },
+                "_net2": {
+                  "id": "_net2",
+                  "resources": [],
+                  "parent": "_virtio-pci-_net2",
+                  "children": [],
+                  "pci_bdf": null
+                },
+                "_virtio-pci-__rng": {
+                  "id": "_virtio-pci-__rng",
+                  "resources": [
+                    {
+                      "PciBar": {
+                        "index": 0,
+                        "base": 70364448161792,
+                        "size": 524288,
+                        "type_": "Mmio64",
+                        "prefetchable": false
+                      }
+                    }
+                  ],
+                  "parent": null,
+                  "children": ["__rng"],
+                  "pci_bdf": "0000:00:04.0"
+                },
+                "__rng": {
+                  "id": "__rng",
+                  "resources": [],
+                  "parent": "_virtio-pci-__rng",
+                  "children": [],
+                  "pci_bdf": null
+                },
+                "__serial": {
+                  "id": "__serial",
+                  "resources": [],
+                  "parent": null,
+                  "children": [],
+                  "pci_bdf": null
+                },
+                "__ioapic": {
+                  "id": "__ioapic",
+                  "resources": [],
+                  "parent": null,
+                  "children": [],
+                  "pci_bdf": null
+                }
+              }
+            }
+            "#;
+            serde_json::from_str(vm_info).unwrap()
+        }
+
+        pub fn chv_vm_info() -> VmInfo {
+            VmInfo {
+                config: Config {
+                    cpus: Cpus {
+                        boot_vcpus: 1,
+                        kvm_hyperv: false,
+                    },
+                    memory: Memory { size: 1073741824 },
+                    disks: vec![
+                        Disk {
+                            path: PathBuf::from("/foo/00000000-0000-0000-0000-000000000005/volume"),
+                            id: "_disk42".to_string(),
+                        },
+                        Disk {
+                            path: PathBuf::from("/foo/00000000-0000-0000-0000-000000000007/volume"),
+                            id: "_disk84".to_string(),
+                        },
+                    ],
+                    net: vec![Net {
+                        tap: "tapvm01".to_string(),
+                        mac: Some(MacAddress::try_from("50:52:54:43:4c:31").unwrap()),
+                        host_mac: Some(MacAddress::try_from("2a:af:74:b0:76:fa").unwrap()),
+                        id: "_net33".to_string(),
+                    }],
+                    devices: vec![
+                        Device {
+                            path: PathBuf::from("/blubb"),
+                            id: "_device9001".to_string(),
+                        },
+                        Device {
+                            path: PathBuf::from("/beep"),
+                            id: "_device9002".to_string(),
+                        },
+                    ],
+                },
+                state: State::Running,
+            }
+        }
+
+        #[test]
+        fn test_vm_info_from_json() {
+            let info: VmInfo = serde_json::from_value(chv_vm_info_value()).unwrap();
+            let expected = chv_vm_info();
+            assert_eq!(info, expected);
+
+            // Test ID retrieval.
+            let disk_uuid = Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap();
+            assert_eq!(info.get_disk_id(&disk_uuid), Some("_disk84".to_string()));
+            assert_eq!(
+                info.get_net_device_id("tapvm01"),
+                Some("_net33".to_string())
+            );
+            assert_eq!(info.get_net_device_id("tap03"), None);
+            assert_eq!(
+                info.get_pci_device_id(Path::new("/beep")),
+                Some("_device9002".to_string())
+            );
+            assert_eq!(info.get_pci_device_id(Path::new("/lol")), None);
+        }
+
+        #[test]
+        fn test_vm_info_to_vm_config() {
+            let expected = VmConfig {
+                vcpu: 1,
+                vcpu_kvm_hyperv: false,
+                memory_mb: 1024,
+                block_devices: vec![
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap(),
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap(),
+                ],
+                network_devices: vec![NetworkDevice::Tap(TapNetDevice {
+                    name: "tapvm01".to_string(),
+                    netns: None,
+                    mac: Some(MacAddress::try_from("50:52:54:43:4c:31").unwrap()),
+                })],
+                target_state: TargetVmStatus::Running, // Default.
+                pci_devices: vec![
+                    PciDevice {
+                        path: PathBuf::from("/blubb"),
+                    },
+                    PciDevice {
+                        path: PathBuf::from("/beep"),
+                    },
+                ],
+            };
+            assert_eq!(expected, chv_vm_info().to_vm_config().unwrap());
+        }
+    }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-
     use crate::dto::{MacAddress, TapNetDevice};
     use crate::volumes;
 
@@ -621,7 +1563,7 @@ mod test {
             },
             "cpus": {
                 "boot_vcpus": 1,
-                "kvm_hyperv":true,
+                "kvm_hyperv": true,
                 "max_vcpus": 1
             },
             "devices": [
@@ -673,5 +1615,213 @@ mod test {
             hv.vm_create_body_from_config(&config, disk_paths.clone()),
             expected_json
         );
+    }
+
+    #[test]
+    fn test_vm_config_diff() {
+        // Check empty diff.
+        let diff = LiveVmUpdateDelta::try_from(&vm_config(), &vm_config()).unwrap();
+        assert_eq!(LiveVmUpdateDelta::default(), diff);
+
+        // Check a diff with many changes.
+        let old_net_devs = vec![
+            NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm02".to_string(),
+                ..Default::default()
+            }),
+            NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm03".to_string(),
+                ..Default::default()
+            }),
+        ];
+        let old_config = VmConfig {
+            vcpu: 3,
+            vcpu_kvm_hyperv: true,
+            memory_mb: 8000,
+            block_devices: vec![
+                Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap(),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000003").unwrap(),
+            ],
+            network_devices: old_net_devs.clone(),
+            target_state: TargetVmStatus::Running,
+            pci_devices: vec![
+                PciDevice {
+                    path: "/foo/bar".into(),
+                },
+                PciDevice {
+                    path: "/foo/baz".into(),
+                },
+            ],
+        };
+
+        let diff = LiveVmUpdateDelta::try_from(&old_config, &vm_config()).unwrap();
+        let expected = LiveVmUpdateDelta {
+            detach_net_devs: old_net_devs,
+            attach_net_devs: vec![NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm01".to_string(),
+                ..Default::default()
+            })],
+            detach_volumes: vec![Uuid::parse_str("00000000-0000-0000-0000-000000000003").unwrap()],
+            attach_volumes: vec![Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap()],
+            detach_pci_devs: vec![
+                PciDevice {
+                    path: "/foo/bar".into(),
+                },
+                PciDevice {
+                    path: "/foo/baz".into(),
+                },
+            ],
+            attach_pci_devs: vec![PciDevice {
+                path: "/sys/bus/pci/devices/0000:03:00.0/".into(),
+            }],
+            new_vcpu_and_ram_mib: Some((1, 4096)),
+        };
+        assert_eq!(expected, diff);
+
+        let other_config = VmConfig {
+            vcpu: 2,
+            ..vm_config()
+        };
+        let diff = LiveVmUpdateDelta::try_from(&vm_config(), &other_config);
+        assert!(diff.is_err());
+
+        let other_config = VmConfig {
+            memory_mb: 9000,
+            ..vm_config()
+        };
+        let diff = LiveVmUpdateDelta::try_from(&vm_config(), &other_config);
+        assert!(diff.is_err());
+    }
+
+    #[test]
+    fn test_vm_config_diff_to_chv_api_instructions() {
+        let vol_manager = vol_manager("/foo");
+        let empty_chv_info = chv_api_types::VmInfo {
+            config: chv_api_types::Config {
+                cpus: chv_api_types::Cpus {
+                    boot_vcpus: 1,
+                    kvm_hyperv: false,
+                },
+                memory: chv_api_types::Memory { size: 0 },
+                disks: vec![],
+                net: vec![],
+                devices: vec![],
+            },
+            state: chv_api_types::State::Running,
+        };
+
+        // Test adding network devices.
+        // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L302.
+        let net_devs = vec![
+            NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm01".to_string(),
+                ..Default::default()
+            }),
+            NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm02".to_string(),
+                mac: Some(MacAddress::try_from("50:52:54:43:4c:30").unwrap()),
+                ..Default::default()
+            }),
+        ];
+        let diff = LiveVmUpdateDelta {
+            attach_net_devs: net_devs.clone(),
+            ..Default::default()
+        };
+        let instr = diff
+            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .unwrap();
+        let expected_instr = vec![
+            ("vm.add-net", json!({ "tap": "tapvm01" })),
+            (
+                "vm.add-net",
+                json!({ "tap": "tapvm02", "mac": "50:52:54:43:4c:30" }),
+            ),
+        ];
+        assert_eq!(instr, expected_instr);
+
+        // Test adding volumes.
+        // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L236.
+        let uuid5 = Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap();
+        let uuid7 = Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap();
+        let diff = LiveVmUpdateDelta {
+            attach_volumes: vec![uuid5, uuid7],
+            ..Default::default()
+        };
+        let instr = diff
+            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .unwrap();
+        let expected_instr = vec![
+            (
+                "vm.add-disk",
+                json!({ "path": vol_manager.get_volume_file_path(&uuid5), "readonly": false }),
+            ),
+            (
+                "vm.add-disk",
+                json!({ "path": vol_manager.get_volume_file_path(&uuid7), "readonly": false }),
+            ),
+        ];
+        assert_eq!(instr, expected_instr);
+
+        // Test adding PCI devices.
+        // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L198.
+        let pci_devices = vec![
+            PciDevice {
+                path: "/blubb".into(),
+            },
+            PciDevice {
+                path: "/beep".into(),
+            },
+        ];
+        let diff = LiveVmUpdateDelta {
+            attach_pci_devs: pci_devices.clone(),
+            ..Default::default()
+        };
+        let instr = diff
+            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .unwrap();
+        let expected_instr = vec![
+            ("vm.add-device", json!({ "path": "/blubb"})),
+            ("vm.add-device", json!({ "path": "/beep"})),
+        ];
+        assert_eq!(instr, expected_instr);
+
+        // Test update of vCPUs or RAM.
+        // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L148.
+        let diff = LiveVmUpdateDelta {
+            new_vcpu_and_ram_mib: Some((42, 4048)),
+            ..Default::default()
+        };
+        let instr = diff
+            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .unwrap();
+        let expected_instr = vec![(
+            "vm.resize",
+            json!({ "desired_vcpus": 42, "desired_ram": 4048_u64 * 1024 * 1024 }),
+        )];
+        assert_eq!(instr, expected_instr);
+
+        // Test removal of networks and volumes.
+        // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L220.
+        let diff = LiveVmUpdateDelta {
+            detach_volumes: vec![uuid5, uuid7],
+            detach_net_devs: vec![NetworkDevice::Tap(TapNetDevice {
+                name: "tapvm01".to_string(),
+                ..Default::default()
+            })],
+            detach_pci_devs: pci_devices,
+            ..Default::default()
+        };
+
+        let instr = diff
+            .to_vmm_request_parts(&chv_api_types::test::chv_vm_info(), &vol_manager)
+            .unwrap();
+        let expected_instr = vec![
+            ("vm.remove-device", json!({ "id": "_net33" })),
+            ("vm.remove-device", json!({ "id": "_disk42" })),
+            ("vm.remove-device", json!({ "id": "_disk84" })),
+            ("vm.remove-device", json!({ "id": "_device9001" })),
+            ("vm.remove-device", json!({ "id": "_device9002" })),
+        ];
+        assert_eq!(instr, expected_instr);
     }
 }
