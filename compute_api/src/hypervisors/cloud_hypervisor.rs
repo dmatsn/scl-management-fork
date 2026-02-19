@@ -11,7 +11,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use crate::dto::{NetworkDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
+use crate::dto::{NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
 use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
@@ -187,10 +187,16 @@ impl CloudHypervisor {
             };
         }
 
+        let mut pcidevs: Vec<serde_json::Value> = Vec::new();
+        for PciDevice { path } in &vm_config.pci_devices {
+            pcidevs.push(serde_json::json!({ "path": &path }));
+        }
+
         json!({
             "cpus": {
                 "boot_vcpus": vm_config.vcpu,
                 "max_vcpus": vm_config.vcpu,
+                "kvm_hyperv": vm_config.vcpu_kvm_hyperv,
             },
             "memory": {
                 // MiB -> Byte
@@ -206,6 +212,7 @@ impl CloudHypervisor {
             // Enable the legacy serial console to get all kernel debug messages
             "console": { "mode": "Off" },
             "serial": { "mode": "Tty" },
+            "devices": serde_json::json!(pcidevs),
         })
     }
 
@@ -577,6 +584,7 @@ mod test {
     fn vm_config() -> VmConfig {
         VmConfig {
             vcpu: 1,
+            vcpu_kvm_hyperv: true,
             memory_mb: 4096,
             block_devices: vec![
                 Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
@@ -587,6 +595,9 @@ mod test {
                 ..Default::default()
             })],
             target_state: TargetVmStatus::Running,
+            pci_devices: vec![PciDevice {
+                path: PathBuf::from("/sys/bus/pci/devices/0000:03:00.0/"),
+            }],
         }
     }
 
@@ -642,8 +653,14 @@ mod test {
             },
             "cpus": {
                 "boot_vcpus": 1,
+                "kvm_hyperv":true,
                 "max_vcpus": 1
             },
+            "devices": [
+                {
+                    "path": "/sys/bus/pci/devices/0000:03:00.0/"
+                }
+            ],
             "disks": [
                 {
                     "path": "/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume",

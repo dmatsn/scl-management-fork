@@ -35,6 +35,8 @@ pub enum VmStatus {
 #[serde(rename_all = "snake_case")]
 pub struct VmConfig {
     pub vcpu: u32,
+    #[serde(default)]
+    pub vcpu_kvm_hyperv: bool,
     pub memory_mb: u32,
     /// [`Volume`] UUIDs that the VM should use.
     #[serde(default)]
@@ -43,6 +45,8 @@ pub struct VmConfig {
     pub network_devices: Vec<NetworkDevice>,
     /// The desired state of the VM.
     pub target_state: TargetVmStatus,
+    #[serde(default)]
+    pub pci_devices: Vec<PciDevice>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
@@ -181,6 +185,15 @@ pub enum LocalVolume {
     /// A volume from a remote image with the size (should be at least
     /// as large as the image) specified in MebiBytes.
     RemoteImage { size_mib: u64, url: String },
+}
+
+/// Represents a PCI passthrough device (VFIO).
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(aide::OperationIo, schemars::JsonSchema))]
+#[cfg_attr(feature = "openapi", aide(output))]
+#[serde(rename_all = "snake_case")]
+pub struct PciDevice {
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Default, Deserialize)]
