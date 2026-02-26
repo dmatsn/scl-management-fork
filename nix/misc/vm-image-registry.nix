@@ -3,9 +3,9 @@
 # as well as a cirros RAW VM image. Attempts to listen on
 # port 9999.
 
-{ pkgs, fetchurl }:
+{ pkgs, fetchurl, lib, vmImages }:
 
-pkgs.stdenv.mkDerivation rec {
+pkgs.stdenv.mkDerivation {
   name = "vm-image-registry";
   nativeBuildInputs = [
     pkgs.makeWrapper
@@ -14,12 +14,7 @@ pkgs.stdenv.mkDerivation rec {
   ];
 
   sourceRoot = ".";
-  srcs = [
-    (fetchurl {
-      url = "https://cloud-images.ubuntu.com/releases/22.04/release-20231211/ubuntu-22.04-server-cloudimg-amd64.img";
-      sha256 = "sha256-bWrxfyjIldh+KQknJTcDh8Xhnv5X5YuW3FdP7tQkX4k=";
-    })
-  ];
+  srcs = lib.lists.forEach vmImages (vmImage: fetchurl { inherit (vmImage) url hash; });
 
   dontUnpack = true;
 
