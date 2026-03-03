@@ -7,7 +7,6 @@
 let
 
   cfg = config.services.scl.vm-image-registry;
-  registry = (pkgs.callPackage ../misc/vm-image-registry.nix { });
 
 in
 
@@ -21,6 +20,28 @@ in
       type = lib.types.bool;
       description = "Open the configured TCP port of the registry service in the firewall.";
     };
+
+    vmImages = lib.mkOption {
+      default = [
+        {
+          url = "https://cloud-images.ubuntu.com/releases/22.04/release-20231211/ubuntu-22.04-server-cloudimg-amd64.img";
+          hash = "sha256-bWrxfyjIldh+KQknJTcDh8Xhnv5X5YuW3FdP7tQkX4k=";
+        }
+      ];
+      type = with lib.types; listOf (submodule {
+        options = {
+          url = lib.mkOption {
+            type = str;
+            description = "URL to download the image that will be served.";
+          };
+          hash = lib.mkOption {
+            type = str;
+            description = "Hash of the image.";
+          };
+        };
+      });
+      description = "VM images to serve within this registry.";
+    };
   };
 
   # Implementation
@@ -30,14 +51,18 @@ in
       9999
     ];
 
-    systemd.services.scl-vm-image-registry = {
-      description = "VM image registry service";
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
-        Restart = "always";
-        WorkingDirectory = "${registry}";
+    systemd.services.scl-vm-image-registry =
+      let
+        registry = (pkgs.callPackage ../misc/vm-image-registry.nix { inherit (cfg) vmImages; });
+      in
+      {
+        description = "VM image registry service";
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          Restart = "always";
+          WorkingDirectory = "${registry}";
+        };
+        script = "exec ${registry}/registry";
       };
-      script = "exec ${registry}/registry";
-    };
   };
 }
