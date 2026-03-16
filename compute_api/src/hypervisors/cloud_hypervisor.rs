@@ -477,6 +477,31 @@ impl CloudHypervisor {
         Ok(())
     }
 
+    /// Stops the vm.
+    async fn _vm_stop(&self, uuid: &Uuid, graceful: bool) -> Result<()> {
+        let mut vm_config = self.read_vm_config_file(uuid)?;
+        if vm_config.target_state != TargetVmStatus::Stopped {
+            vm_config.target_state = TargetVmStatus::Stopped;
+            self.write_vm_config_file(uuid, &vm_config)?;
+        }
+
+        // Return if the VM is already stopped.
+        let status = self.vm_status(uuid).await?;
+        if status.status == VmStatus::Stopped {
+            return Ok(());
+        }
+
+        let mut socket = self.vmm_connect(uuid)?;
+        let command = if graceful {
+            "vm.power-button"
+        } else {
+            "vm.shutdown"
+        };
+        let resp = simple_api_command(&mut socket, "PUT", command, None)?;
+        info!("PUT: {}() => {:?}", command, resp);
+        Ok(())
+    }
+
     /// Partial validation of [`VmConfig`]. Does not check anything related to volumes.
     fn validate_vm_config_partially(vm_config: &VmConfig) -> Result<()> {
         // TODO extend validation as much as possible to prevent errors:
@@ -727,41 +752,11 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_stop(&self, uuid: &Uuid) -> Result<()> {
-        let mut vm_config = self.read_vm_config_file(uuid)?;
-        if vm_config.target_state != TargetVmStatus::Stopped {
-            vm_config.target_state = TargetVmStatus::Stopped;
-            self.write_vm_config_file(uuid, &vm_config)?;
-        }
-
-        // Return if the VM is already stopped.
-        let status = self.vm_status(uuid).await?;
-        if status.status == VmStatus::Stopped {
-            return Ok(());
-        }
-
-        let mut socket = self.vmm_connect(uuid)?;
-        let resp = simple_api_command(&mut socket, "PUT", "vm.shutdown", None)?;
-        info!("PUT: vm.shutdown() => {:?}", resp);
-        Ok(())
+        self._vm_stop(uuid, false).await
     }
 
     async fn vm_graceful_shutdown(&self, uuid: &Uuid) -> Result<()> {
-        let mut vm_config = self.read_vm_config_file(uuid)?;
-        if vm_config.target_state != TargetVmStatus::Stopped {
-            vm_config.target_state = TargetVmStatus::Stopped;
-            self.write_vm_config_file(uuid, &vm_config)?;
-        }
-
-        // Return if the VM is already stopped.
-        let status = self.vm_status(uuid).await?;
-        if status.status == VmStatus::Stopped {
-            return Ok(());
-        }
-
-        let mut socket = self.vmm_connect(uuid)?;
-        let resp = simple_api_command(&mut socket, "PUT", "vm.power-button", None)?;
-        info!("PUT: vm.power-button() => {:?}", resp);
-        Ok(())
+        self._vm_stop(uuid, true).await
     }
 
     async fn write_lock(&self, uuid: &Uuid) -> OwnedMutexGuard<()> {
