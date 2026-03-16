@@ -6,7 +6,7 @@ mod volumes;
 use axum::extract::FromRef;
 use node_lib::aide_helpers::router::RouterType;
 use std::collections::HashSet;
-use tracing::log::{error, info};
+use tracing::log::{error, info, warn};
 use uuid::Uuid;
 
 // False positive: ComputeApiClient is used in the VM controller.
@@ -88,7 +88,31 @@ impl AppState {
             let vol = self.volume_manager.get_volume(vol_uuid).await?;
             if let VolumeVmUsage::UsedByVm(vm_uuid) = vol.status.vm_usage {
                 if !vms.contains(&vm_uuid) {
+                    // The referenced VM does not exist.
                     invalid_vols.push(vol_uuid);
+                }
+
+                let vm = self.hypervisor.vm_status(&vm_uuid).await?;
+                if !vm.config.block_devices.contains(vol_uuid) {
+                    // This can happen during live VM updates if the service unexpectedly crashes:
+                    // Unused volumes get only released after all other update were performed.
+                    warn!(
+                        "Volume {} is associated with VM {}, even though the VM does not use it",
+                        vol_uuid, vm_uuid
+                    );
+
+                    /*
+                    // TODO expose our CloudHypervisor directly (not the trait)?
+                    if vm.status == VmStatus::Stopped && self.hypervisor.redeploy_vms_on_start {
+                        // Only safe if:
+                        // - the VMM is stopped OR
+                        // - vm.delete was / will be called before the next start.
+                        warn!("Releasing volume {} ", vol_uuid);
+                        self.volume_manager
+                            .free_volumes(&vec![vol_uuid.clone()])
+                            .await?
+                    }
+                    */
                 }
             }
         }
