@@ -35,6 +35,8 @@ pub struct CloudHypervisorConfig {
     pub kernel_firmware: PathBuf,
     /// Roll back changes automatically after live updates failed partially.
     auto_rollback: bool,
+    /// Reset VMM internally to avoid configuration drifts.
+    redeploy_vms_on_start: bool,
 }
 
 impl Default for CloudHypervisorConfig {
@@ -46,6 +48,7 @@ impl Default for CloudHypervisorConfig {
             data_dir: PathBuf::from("/var/lib/compute-api/vms"),
             kernel_firmware: current_dir.join("hypervisor-fw"),
             auto_rollback: true,
+            redeploy_vms_on_start: true,
         }
     }
 }
@@ -71,6 +74,11 @@ pub struct CloudHypervisor {
 
     /// Roll back changes automatically after live updates failed partially.
     auto_rollback: bool,
+
+    /// Starting a stopped VM will internally briefly remove the VM from the VMM.
+    /// This ensures that configuration drifts from live update failures or service
+    /// crashes can be recovered.
+    redeploy_vms_on_start: bool,
 }
 
 // Tracks resource consumption of VMs and write accesses.
@@ -96,6 +104,7 @@ impl CloudHypervisor {
             volume_manager,
             vm_resource_tracker,
             auto_rollback: chv_config.auto_rollback,
+            redeploy_vms_on_start: chv_config.redeploy_vms_on_start,
         }
     }
 
@@ -620,8 +629,12 @@ impl Hypervisor for CloudHypervisor {
 
         // Start the VMM process.
         self.vmm_start(uuid, &vm_config)?;
-
         let mut socket = self.vmm_connect(uuid)?;
+
+        if self.redeploy_vms_on_start {
+            info!("Remove VM from VMM for complete redeployment");
+            let _ = self._vm_delete(uuid).await;
+        }
 
         // Create the VM if it does not exist.
         if simple_api_command(&mut socket, "GET", "vm.info", None).is_err() {
