@@ -6,12 +6,12 @@
 
 stdenv.mkDerivation rec {
   pname = "cloud-hypervisor";
-  version = "v49.0";
+  version = "v51.1";
 
   # TODO build from rust source instead using prebuild file.
   src = fetchurl {
     url = "https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/${version}/cloud-hypervisor-static";
-    sha256 = "sha256-iZv60BE/3a5ECwO8ju5ugG3VGIlG0zzAbP316DciFnc=";
+    sha256 = "sha256-oVPa+ugLrpJUXEqRZXgkVLbAOVja5bEoyptun1ECOX0=";
   };
 
   dontUnpack = true;
