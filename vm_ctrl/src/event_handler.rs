@@ -11,7 +11,7 @@ use scl_lib::LogError;
 
 use std::time::{Duration, SystemTime};
 
-use compute_api::api::v1::ComputeApiClient;
+use compute_api::api::v1::client::ComputeApiClient;
 use compute_api::uuid::Uuid;
 
 /// Represents an object that processes SCL events and executes hypervisor commands to transition
