@@ -95,6 +95,12 @@ in
       cargoExtraArgs = "-p compute-api";
     });
 
+    compute-api-client = craneLib.buildPackage (commonArgs // {
+      inherit cargoArtifacts;
+      inherit (craneLib.crateNameFromCargoToml { cargoToml = ../compute_api/Cargo.toml; }) pname;
+      cargoExtraArgs = "-p compute-api --no-default-features";
+    });
+
     compute-api-json-schema = craneLib.buildPackage (commonArgs // {
       inherit cargoArtifacts;
       inherit (craneLib.crateNameFromCargoToml { cargoToml = ../compute_api/Cargo.toml; }) pname;

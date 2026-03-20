@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
+#[cfg(feature = "server")]
 pub mod config;
 pub mod v1;
 
+#[cfg(feature = "server")]
 pub use server::ComputeApiServer;
 
+#[cfg(feature = "server")]
 mod server {
     #[cfg(feature = "openapi")]
     use crate::api::v1::service::AppState;
