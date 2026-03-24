@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 
 use compute_api::api::v1::client::ComputeApiClient;
 use compute_api::uuid::Uuid;
+use compute_api::ImageType;
 
 /// Represents an object that processes SCL events and executes hypervisor commands to transition
 /// the current local state to the described target state.
@@ -54,6 +55,7 @@ impl ComputeApiConfig {
             let config = VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
                 size_mib: vol.size_mib,
                 url: vol.image.as_ref().to_string(),
+                image_type: ImageType::Raw,
             });
             let uuid = Uuid::new_v5(&vm.uuid(), "boot-volume".as_bytes());
             volumes.push((uuid, config));

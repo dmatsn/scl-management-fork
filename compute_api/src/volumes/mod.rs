@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use self::error::Result;
 pub use self::error::VolumeManagerError;
-use crate::dto::{LocalVolume, Volume, VolumeConfig, VolumeStatus, VolumeVmUsage};
+use crate::dto::{ImageType, LocalVolume, Volume, VolumeConfig, VolumeStatus, VolumeVmUsage};
 
 /// File name where the user-provided cloud-init network content gets stored.
 const NETWORK_CONFIG_FILE: &str = "network.yaml";
@@ -105,6 +105,21 @@ impl VolumeManager {
             config,
             status: VolumeStatus { vm_usage },
         })
+    }
+
+    /// Returns the `ImageType` of the given [`Uuid`].
+    pub fn get_volume_image_type(&self, uuid: &Uuid) -> Result<ImageType> {
+        use crate::dto::LocalVolume as LV;
+        use VolumeConfig::*;
+
+        let t = match self.read_volume_config(uuid)? {
+            VolumePath(_) => Err(VolumeManagerError::Unsupported)?,
+            LocalVolume(LV::Empty(_)) => ImageType::Raw,
+            LocalVolume(LV::CloudInit(_)) => ImageType::Raw,
+            LocalVolume(LV::RemoteImage { image_type, .. }) => image_type,
+        };
+
+        Ok(t)
     }
 
     /// Deletes the [`Volume`] for the given [`Uuid`] or raises [`VolumeManagerError::VolumeDoesNotExist`]
@@ -289,9 +304,11 @@ async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathBuf> 
     use LocalVolume::*;
     match volume {
         Empty(size_mib) => create_empty_volume(vol_dir, *size_mib),
-        RemoteImage { size_mib, url } => {
-            create_volume_from_remote_image(vol_dir, *size_mib, url).await
-        }
+        RemoteImage {
+            size_mib,
+            url,
+            image_type: _,
+        } => create_volume_from_remote_image(vol_dir, *size_mib, url).await,
         CloudInit(config) => create_volume_from_cloud_init(vol_dir, config),
     }
     .map_err(|e| {
@@ -509,7 +526,7 @@ fn create_volume_from_cloud_init(
 }
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
 
     use super::*;
 
@@ -577,5 +594,80 @@ mod test {
         let _ = fs::remove_file(user_data_path);
         let _ = fs::remove_file(network_path);
         let _ = fs::remove_file(cloud_init_path);
+    }
+
+    /// Removes all files created by the Volume Manager.
+    pub fn clean_up_temp_vol_files(vol_manager: VolumeManager) {
+        fs::remove_dir_all(vol_manager.root_dir).unwrap();
+    }
+
+    /// Returns a volume manager with a temporary root dir.
+    ///
+    /// Make sure to call [`clean_up_temp_vol_files`] at the end.
+    pub fn temp_vol_manager() -> VolumeManager {
+        // Create a temporary directory.
+        use std::time::SystemTime;
+        let ts = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let path = std::env::temp_dir()
+            .join("scl-vol-mgr-test")
+            .join((ts.as_nanos() % 1000000000000).to_string()); // Need nanos to avoid collision with other tests.
+        fs::create_dir_all(&path).unwrap();
+
+        VolumeManager::new(path.as_path())
+    }
+
+    /// Prepares some volume manager with some dummy test data (UUID dirs and serialized volume
+    /// configs - no actual volumes) and returns the manager & dummy data.
+    ///
+    /// Make sure to call [`clean_up_temp_vol_files`] at the end.
+    pub fn temp_vol_manager_with_dummy_vols() -> (VolumeManager, Vec<(Uuid, VolumeConfig)>) {
+        let mgr = temp_vol_manager();
+        let dummy_data = vec![
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1335,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Raw,
+                }),
+            ),
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1337,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Qcow2,
+                }),
+            ),
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000008").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1339,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Vhdx,
+                }),
+            ),
+        ];
+
+        for (uuid, config) in dummy_data.iter() {
+            // Prepare volume dir (often used to check if vol exists).
+            fs::create_dir_all(mgr.get_volume_dir_path(&uuid)).unwrap();
+            mgr.write_volume_config(&uuid, &config).unwrap();
+        }
+
+        (mgr, dummy_data)
+    }
+
+    #[test]
+    fn test_volume_serde() {
+        let (mgr, dummy_vols) = temp_vol_manager_with_dummy_vols();
+        for (uuid, config) in dummy_vols.iter() {
+            let read_config = mgr.read_volume_config(uuid).unwrap();
+            assert_eq!(&read_config, config);
+        }
+
+        clean_up_temp_vol_files(mgr)
     }
 }
