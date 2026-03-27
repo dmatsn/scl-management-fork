@@ -4,8 +4,8 @@ site_url: https://docs.scl.example/scl-management
 repo_url: https://gitlab.com/alasca.cloud/scl/scl-management
 repo_name: scl/scl-management
 edit_uri: edit/main/docs
-site_author: secunet AG
-copyright: secunet AG
+site_author: The Seconlay Authors
+copyright: The Seconlay Authors
 
 markdown_extensions:
   - footnotes
