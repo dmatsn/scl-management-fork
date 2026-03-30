@@ -141,7 +141,6 @@ documentation-checks:
   script:
     - nix-build -A checks.docs.documentation-image-format
     - nix-build -A checks.docs.drawio-source
-  allow_failure: true
 
 nix-docs:
   stage: extra
