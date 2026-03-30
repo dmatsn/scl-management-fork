@@ -378,7 +378,7 @@ impl CloudHypervisor {
     }
 
     /// Creates a VM.
-    async fn _vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+    async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
         // Create the VMM data directory.
         let vmm_data_dir = self.vmm_data_directory(uuid);
         fs::create_dir_all(&vmm_data_dir)
@@ -409,7 +409,7 @@ impl CloudHypervisor {
     /// recursive calls and must only be set to `true` during rollback attempts.
     ///
     /// It is assumed that all volumes are currently reserved for the VM.
-    async fn _vm_live_update(
+    async fn vm_live_update(
         &self,
         uuid: &Uuid,
         old_config: &VmConfig,
@@ -452,7 +452,7 @@ impl CloudHypervisor {
                 let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
                     "Can't run a live update against a stopped VM".to_string(),
                 ))?;
-                Box::pin(self._vm_live_update(uuid, &chv_vm_info.to_vm_config()?, old_config, true))
+                Box::pin(self.vm_live_update(uuid, &chv_vm_info.to_vm_config()?, old_config, true))
                     .await
             }
             (_, true, Ok(())) => {
@@ -473,7 +473,7 @@ impl CloudHypervisor {
     }
 
     /// Deletes the VM using `vm.delete`. Does not stop the VMM.
-    async fn _vm_delete(&self, uuid: &Uuid) -> Result<()> {
+    async fn vm_delete(&self, uuid: &Uuid) -> Result<()> {
         if !self.vm_config_path(uuid).exists() {
             return Err(HypervisorError::VmNotFound);
         }
@@ -487,7 +487,7 @@ impl CloudHypervisor {
     }
 
     /// Stops the vm.
-    async fn _vm_stop(&self, uuid: &Uuid, graceful: bool) -> Result<()> {
+    async fn vm_stop(&self, uuid: &Uuid, graceful: bool) -> Result<()> {
         let mut vm_config = self.read_vm_config_file(uuid)?;
         if vm_config.target_state != TargetVmStatus::Stopped {
             vm_config.target_state = TargetVmStatus::Stopped;
@@ -633,7 +633,7 @@ impl Hypervisor for CloudHypervisor {
 
         if self.redeploy_vms_on_start {
             info!("Remove VM from VMM for complete redeployment");
-            let _ = self._vm_delete(uuid).await;
+            let _ = CloudHypervisor::vm_delete(self, uuid).await;
         }
 
         // Create the VM if it does not exist.
@@ -665,7 +665,7 @@ impl Hypervisor for CloudHypervisor {
 
         // If no persistent file exists: Create VM and return.
         if !self.vm_config_path(uuid).exists() {
-            return self._vm_create(uuid, vm_config).await; // Also handles volumes.
+            return self.vm_create(uuid, vm_config).await; // Also handles volumes.
         }
 
         let vm_status = self.vm_status(uuid).await?;
@@ -693,26 +693,26 @@ impl Hypervisor for CloudHypervisor {
         // a service restart, thus we do it after the new VmConfig has been written to disk.
         match (vm_status.status, target_status) {
             (Stopped | Failed, TargetVmStatus::Stopped) => {
-                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                CloudHypervisor::vm_delete(self, uuid).await?; // VM gets fully re-created during next start.
                 self.write_vm_config_file(uuid, vm_config)?;
                 free_unused_old_volumes().await?;
             }
             (Stopped | Failed, TargetVmStatus::Running) => {
-                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                CloudHypervisor::vm_delete(self, uuid).await?; // VM gets fully re-created during next start.
                 self.write_vm_config_file(uuid, vm_config)?;
                 free_unused_old_volumes().await?;
                 self.vm_start(uuid).await?;
             }
             (Running, TargetVmStatus::Stopped) => {
                 self.vm_graceful_shutdown(uuid).await?;
-                self._vm_delete(uuid).await?; // VM gets fully re-created during next start.
+                CloudHypervisor::vm_delete(self, uuid).await?; // VM gets fully re-created during next start.
                 self.write_vm_config_file(uuid, vm_config)?;
                 free_unused_old_volumes().await?;
             }
             (Running, TargetVmStatus::Running) => {
                 use HypervisorError::*;
                 match self
-                    ._vm_live_update(uuid, &vm_status.config, vm_config, false)
+                    .vm_live_update(uuid, &vm_status.config, vm_config, false)
                     .await
                 {
                     e @ Err(LiveUpdateFailedWithoutDrift(_)) => {
@@ -740,7 +740,7 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_delete(&self, uuid: &Uuid) -> Result<()> {
-        self._vm_delete(uuid).await?;
+        CloudHypervisor::vm_delete(self, uuid).await?;
         self.vmm_stop(uuid).await?;
 
         // Remove the VM's UUID from our write locks - mainly to free some memory.
@@ -765,11 +765,11 @@ impl Hypervisor for CloudHypervisor {
     }
 
     async fn vm_stop(&self, uuid: &Uuid) -> Result<()> {
-        self._vm_stop(uuid, false).await
+        CloudHypervisor::vm_stop(self, uuid, false).await
     }
 
     async fn vm_graceful_shutdown(&self, uuid: &Uuid) -> Result<()> {
-        self._vm_stop(uuid, true).await
+        CloudHypervisor::vm_stop(self, uuid, true).await
     }
 
     async fn write_lock(&self, uuid: &Uuid) -> OwnedMutexGuard<()> {
