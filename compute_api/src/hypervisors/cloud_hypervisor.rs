@@ -426,48 +426,58 @@ impl CloudHypervisor {
         let mut socket = self.vmm_connect(uuid)?;
 
         use HypervisorError::*;
-        let r = LiveVmUpdateDelta::run(uuid, &mut socket, &update_instructions).await;
-        match (self.auto_rollback, is_rollback, r) {
-            (_, false, Ok(())) => {
+        match LiveVmUpdateDelta::run(uuid, &mut socket, &update_instructions).await {
+            Ok(_) if !is_rollback => {
                 info!("Live update of {} succeeded", uuid);
                 Ok(())
             }
-            (_, false, Err((0, e))) => {
-                // Even if auto_rollback is configured, we can't roll back 0 changes.
-                warn!("Live update of {} failed with 0 changes: {}", uuid, e);
-                Err(LiveUpdateFailedWithoutDrift(format!(
-                    "Failed because of {e}"
-                )))
-            }
-            (false, false, Err((_n, e))) => {
-                // Rollback is disabled.
-                warn!("Live update of {uuid} failed and configuration drift occurred: {e}");
-                let msg = r#"Live update partially failed and configuration drift is likely. "
-                  "You can recover by stopping the VM and performing another update."#;
-                Err(LiveUpdateFailedWithDrift(msg.to_string()))
-            }
-            (true, false, Err((_n, e))) => {
-                warn!("Attempting rollback of {} due to {}", uuid, e);
-                // Live update from vm.info -> old_config.
-                let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
-                    "Can't run a live update against a stopped VM".to_string(),
-                ))?;
-                Box::pin(self.vm_live_update(uuid, &chv_vm_info.to_vm_config()?, old_config, true))
-                    .await
-            }
-            (_, true, Ok(())) => {
+            Ok(_) => {
                 info!("Auto rollback of {} succeeded", uuid);
+
                 // Since the original update request failed, we still need to return an error to the user.
                 Err(LiveUpdateFailedWithoutDrift(
                     "Live update failed, but the VM should be in the same state as before."
                         .to_string(),
                 ))
             }
-            (_, true, Err((_n, e))) => {
-                warn!("Rollback of {} failed due to {}", uuid, e);
-                let msg = r#"Live update failed and rollback was not able to recover. "
-                  "Please recover by stopping the VM and performing another update."#;
-                Err(LiveUpdateFailedWithDrift(msg.to_string()))
+            Err((0, e)) if !is_rollback => {
+                // Even if auto_rollback is configured, we can't roll back 0 changes.
+                warn!("Live update of {} failed with 0 changes: {}", uuid, e);
+                Err(LiveUpdateFailedWithoutDrift(format!(
+                    "Failed because of {e}"
+                )))
+            }
+            Err((_, e)) => {
+                match (self.auto_rollback, is_rollback) {
+                    (false, false) => {
+                        // Update failed and rollback is disabled.
+                        warn!("Live update of {uuid} failed and configuration drift occurred: {e}");
+                        let msg = r#"Live update partially failed and configuration drift is likely. "
+                       "You can recover by stopping the VM and performing another update."#;
+                        Err(LiveUpdateFailedWithDrift(msg.to_string()))
+                    }
+                    (true, false) => {
+                        // Update failed but rollbacks are allowed. We roll back via a live update from
+                        // vm.info -> old_config.
+                        warn!("Attempting rollback of {} due to {}", uuid, e);
+                        let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
+                            "Can't run a live update against a stopped VM".to_string(),
+                        ))?;
+                        Box::pin(self.vm_live_update(
+                            uuid,
+                            &chv_vm_info.to_vm_config()?,
+                            old_config,
+                            true,
+                        ))
+                        .await
+                    }
+                    (_, true) => {
+                        warn!("Rollback of {} failed due to {}", uuid, e);
+                        let msg = r#"Live update failed and rollback was not able to recover. "
+                              "Please recover by stopping the VM and performing another update."#;
+                        Err(LiveUpdateFailedWithDrift(msg.to_string()))
+                    }
+                }
             }
         }
     }
