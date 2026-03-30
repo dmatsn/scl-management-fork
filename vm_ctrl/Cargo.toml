@@ -3,7 +3,6 @@
 name = "scl-vm-ctrl"
 license = "EUPL-1.2"
 version.workspace = true
-authors.workspace = true
 edition.workspace = true
 
 [[bin]]

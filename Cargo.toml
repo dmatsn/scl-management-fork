@@ -17,7 +17,6 @@ members = [
 
 [workspace.package]
 version = "0.1.0"
-authors = ["secunet AG"]
 edition = "2021"
 
 [workspace.dependencies]
