@@ -214,7 +214,7 @@ impl VolumeManager {
         }
     }
 
-    /// Updates the association of a Volume to a VM.
+    /// Updates the association of a Volume to a VM. Idempotent.
     ///
     /// Danger: This function does not lock the file system.
     fn danger_set_volume_vm_usage(
@@ -229,9 +229,15 @@ impl VolumeManager {
             (false, Some(p)) => {
                 std::os::unix::fs::symlink(p, symlink_path)?;
             }
-            (true, Some(_p)) => {
-                error!("Application error: rebinding symlinks like that is not permitted!");
-                return Err(VolumeManagerError::ApplicationError);
+            (true, Some(new_target)) => {
+                // Check current target against new target to enable idempotency.
+                let current_target = fs::read_link(symlink_path)?;
+                if new_target == current_target {
+                    // The symlink already points to the VM, nothing to do.
+                } else {
+                    error!("Application error: rebinding symlinks like that is not permitted!");
+                    return Err(VolumeManagerError::ApplicationError);
+                }
             }
         };
         Ok(())

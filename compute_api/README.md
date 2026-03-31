@@ -19,12 +19,14 @@ The API server offers a variety of run-time configuration options. All options c
 
 All configuration keys (see table below) must be uppercased and prefixed with `COMPUTE_API_CLOUD_HYPERVISOR__`.
 
-| Key | Description | Default |
-|-----|-------------|---------|
-| `RUNTIME_DIR` | Base directory where the run-time data of all VMM instances are stored. | `/run/compute-api/vms` |
-| `LOG_DIR` | Base directory where the log files of all VMM instances are stored. | `/var/log/compute-api/vms` |
-| `DATA_DIR` | Base directory where the persistent data of all VMM instances is stored. | `/var/lib/compute-api/vms` |
-| `KERNEL_FIRMWARE` | Path of the hypervisor kernel firmware. | `./hypervisor-fw` |
+| Key                     | Description                                                              | Default                    |
+|-------------------------|--------------------------------------------------------------------------|----------------------------|
+| `RUNTIME_DIR`           | Base directory where the run-time data of all VMM instances are stored.  | `/run/compute-api/vms`     |
+| `LOG_DIR`               | Base directory where the log files of all VMM instances are stored.      | `/var/log/compute-api/vms` |
+| `DATA_DIR`              | Base directory where the persistent data of all VMM instances is stored. | `/var/lib/compute-api/vms` |
+| `KERNEL_FIRMWARE`       | Path of the hypervisor kernel firmware.                                  | `./hypervisor-fw`          |
+| `AUTO_ROLLBACK`         | Roll back changes automatically after live updates failed partially.     | `true`                     |
+| `REDEPLOY_VMS_ON_START` | Reset VMM internally to avoid configuration drifts.                      | `true`                     |
 
 ## Compile-time feature flags
 

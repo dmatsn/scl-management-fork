@@ -13,6 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use uuid::Uuid;
 
+use tokio::sync::OwnedMutexGuard;
+
 use crate::dto::{Vm, VmConfig};
 
 pub use self::cloud_hypervisor::{CloudHypervisor, CloudHypervisorConfig};
@@ -26,8 +28,8 @@ pub trait Hypervisor: Send + Sync {
     /// Wraps all I/O operations required to list all [Vm] UUIDs.
     async fn vm_list(&self) -> Result<Vec<Uuid>>;
 
-    /// Wraps all I/O operations required to create a [Vm]  based on the UUID.
-    async fn vm_create(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()>;
+    /// Wraps all I/O operations required to create or update a [Vm] based on the UUID.
+    async fn vm_put(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()>;
 
     /// Wraps all I/O operations required to delete a [Vm].
     async fn vm_delete(&self, uuid: &Uuid) -> Result<()>;
@@ -43,6 +45,9 @@ pub trait Hypervisor: Send + Sync {
 
     /// Wraps all I/O operations required to stop a [Vm] gracefully based on the UUID.
     async fn vm_graceful_shutdown(&self, uuid: &Uuid) -> Result<()>;
+
+    /// Acquires a write lock that should guard all operations that create, change, or delete a VM.
+    async fn write_lock(&self, uuid: &Uuid) -> OwnedMutexGuard<()>;
 }
 
 /// Spawns a detached process within a network namespace and returns the child.

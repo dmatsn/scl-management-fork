@@ -88,3 +88,27 @@ Concerning block storage options, several use-cases are supported:
 
 For tap devices, one can optionally specify a network namespace. In that case,
 the VM will be started in the specified namespace.
+
+#### Updating VMs
+
+The compute API supports updates of VMs via the respective `PUT` endpoint. Update
+method and limitation depend on whether the VM is currently running or stopped: 
+
+| Current VM State | Updated VM State   | Update Method |
+|------------------|--------------------|---------------|
+| Stopped          | Stopped            | Redeploy      |
+| Stopped          | Running            | Redeploy      |
+| Running          | Stopped            | Redeploy      |
+| Running          | Running            | Hotplug       |
+
+**Redeployment**: All `VmConfig` fields can be updated as desired. Internally, the
+VM gets deleted and then recreated. This is useful to e.g. increase the vCPU or RAM
+amount beyond the initial configuration.
+
+**Hotplugging**: Comes with several limitations:
+
+- vCPU amount cannot be increased,
+- RAM amount cannot be increased,
+- `vcpu_kvm_hyperv` flag cannot be changed.
+
+Anything else should work provided that the guest OS supports it.

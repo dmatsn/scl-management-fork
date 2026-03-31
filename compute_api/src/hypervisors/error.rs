@@ -31,6 +31,12 @@ pub enum HypervisorError {
     /// Issues interacting with the virtual machine manager.
     Vmm(String),
 
+    /// Rollback failed or was not attempted due to configuration.
+    LiveUpdateFailedWithDrift(String),
+
+    /// No changes were made or rollback succeeded.
+    LiveUpdateFailedWithoutDrift(String),
+
     /// Parsing of internal state failed.
     Parsing(String),
 
@@ -53,6 +59,12 @@ impl std::fmt::Display for HypervisorError {
             InsufficientResources(e) => write!(f, "Insufficient resources: {}", e),
             Io(e) => write!(f, "IO error: {}", e),
             Vmm(e) => write!(f, "VMM error: {}", e),
+            LiveUpdateFailedWithDrift(e) => {
+                write!(f, "Live update error (config drift likely): {}", e)
+            }
+            LiveUpdateFailedWithoutDrift(e) => {
+                write!(f, "Live update error (config drift unlikely): {}", e)
+            }
             Parsing(e) => write!(f, "Parsing error: {}", e),
             Application(e) => write!(f, "Application error: {}", e),
         }

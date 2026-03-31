@@ -27,7 +27,12 @@ impl IntoResponse for HypervisorError {
         match self {
             BadInputs(_) => (StatusCode::BAD_REQUEST, self.to_string()).into_response(),
             VmNotFound => (StatusCode::NOT_FOUND, self.to_string()).into_response(),
-            Application(_) | Parsing(_) | Vmm(_) | Io(_) => {
+            Application(_)
+            | Parsing(_)
+            | Vmm(_)
+            | Io(_)
+            | LiveUpdateFailedWithDrift(_)
+            | LiveUpdateFailedWithoutDrift(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response()
             }
             InsufficientResources(_) => {
@@ -111,7 +116,8 @@ async fn put_vm(
     Json(vm_config): Json<VmConfig>,
 ) -> Result<Json<Vm>> {
     debug!("PUT /vms/{}: {:?}", &uuid, vm_config);
-    hv.vm_create(&uuid, &vm_config).await?;
+    let _lock = hv.write_lock(&uuid).await;
+    hv.vm_put(&uuid, &vm_config).await?;
     Ok(Json(hv.vm_status(&uuid).await?))
 }
 
@@ -131,6 +137,7 @@ async fn put_vm_start(
     Path(UuidParameter { uuid }): Path<UuidParameter>,
 ) -> Result<Json<Vm>> {
     debug!("PUT /vms/{}/start", &uuid);
+    let _lock = hv.write_lock(&uuid).await;
     hv.vm_start(&uuid).await?;
     Ok(Json(hv.vm_status(&uuid).await?))
 }
@@ -150,6 +157,7 @@ async fn put_vm_stop(
     Path(UuidParameter { uuid }): Path<UuidParameter>,
 ) -> Result<Json<Vm>> {
     debug!("PUT /vms/{}/stop", uuid);
+    let _lock = hv.write_lock(&uuid).await;
     hv.vm_stop(&uuid).await?;
     Ok(Json(hv.vm_status(&uuid).await?))
 }
@@ -169,6 +177,7 @@ async fn put_vm_shutdown(
     Path(UuidParameter { uuid }): Path<UuidParameter>,
 ) -> Result<Json<Vm>> {
     debug!("PUT /vms/{}/shutdown", uuid);
+    let _lock = hv.write_lock(&uuid).await;
     hv.vm_graceful_shutdown(&uuid).await?;
     Ok(Json(hv.vm_status(&uuid).await?))
 }
@@ -187,6 +196,7 @@ async fn delete_vm(
     Path(UuidParameter { uuid }): Path<UuidParameter>,
 ) -> Result<()> {
     debug!("DELETE /vms/{}", &uuid);
+    let _lock = hv.write_lock(&uuid).await; // Not strictly necessary since we remove all VM state.
     hv.vm_delete(&uuid).await
 }
 
