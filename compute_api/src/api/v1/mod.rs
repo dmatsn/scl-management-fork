@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+#[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "server")]
 pub mod service;

@@ -16,10 +16,11 @@ path = "src/openapi_exporter.rs"
 required-features = [ "openapi" ]
 
 [features]
-default = [ "server" ]
+default = [ ]
+client = [ ]
 server = [ "api_client", "axum", "clap", "figment", "libc", "log", "node-lib", "scl-lib", "serde_yaml", "simple_logger", "tokio", "tracing-subscriber" ]
 json-schema = [ "schemars" ]
-openapi = [ "aide", "clap", "node-lib/openapi", "json-schema" , "scl-lib/openapi"]
+openapi = [ "server", "aide", "clap", "node-lib/openapi", "json-schema" , "scl-lib/openapi"]
 
 [dependencies]
 aide = { workspace = true, optional = true }

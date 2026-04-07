@@ -10,7 +10,7 @@ name = "scl-vm-ctrl"
 path = "src/main.rs"
 
 [dependencies]
-compute-api = { version = "0.1", path = "../compute_api" }
+compute-api = { version = "0.1", path = "../compute_api", features = ["client"] }
 figment = { workspace = true }
 log = { workspace = true }
 node-lib = { version = "0.1", path = "../node_lib", features = ["node-manager-utils"] }
