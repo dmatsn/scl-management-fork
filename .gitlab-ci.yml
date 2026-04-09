@@ -36,6 +36,7 @@ build:scl-management:
   extends: .default:nix
   script:
     - nix-build -A packages.scl-management
+    - nix-build -A packages.compute-api-client
 
 build:shell:
   stage: build

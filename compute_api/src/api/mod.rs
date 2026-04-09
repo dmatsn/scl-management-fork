@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
+#[cfg(feature = "server")]
 pub mod config;
 pub mod v1;
 
+#[cfg(feature = "server")]
 pub use server::ComputeApiServer;
 
+#[cfg(feature = "server")]
 mod server {
     #[cfg(feature = "openapi")]
-    use crate::api::v1::AppState;
+    use crate::api::v1::service::AppState;
     #[cfg(feature = "openapi")]
     use aide::{openapi::OpenApi, transform::TransformOpenApi};
     use axum::serve;
@@ -72,7 +75,7 @@ mod server {
             aide::generate::extract_schemas(true);
             let mut api = OpenApi::default();
             let app_state = AppState::from_config(&config::Config::default());
-            let router = super::v1::router(app_state);
+            let router = super::v1::service::router(app_state);
             let _ = router.finish_api_with(&mut api, transform_openapi);
 
             let json = serde_json::to_value(api).map_err(|e| e.to_string())?;

@@ -43,7 +43,7 @@ impl IntoResponse for HypervisorError {
 }
 
 /// Returns a [RouterType] object containing all `/vms` endpoints.
-pub fn router() -> RouterType<super::AppState> {
+pub fn router() -> RouterType<super::service::AppState> {
     let mut router = RouterType::new();
 
     register_documented_route!(router, "/vms", docs_vm, [

@@ -30,7 +30,10 @@ All configuration keys (see table below) must be uppercased and prefixed with `C
 
 ## Compile-time feature flags
 
-- With `default` features, the service behaves as documented above.
+You need to use feature flags depending on your use case:
+
+- `client` provides a Rust client for the Compute API.
+- `server` provides the Compute API as documented above.
 - With the `json-schema` feature, [`schemars::JsonSchema`](https://docs.rs/schemars/latest/schemars/trait.JsonSchema.html) will be derived for all Rust types that are exposed in the API (see [`src/dto.rs`](src/dto.rs)).
 - With the feature `openapi` enabled, it is possible export the OpenAPI
   Specification of the service into a local `openapi.json` file via

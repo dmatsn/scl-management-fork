@@ -2,7 +2,7 @@
 mod config;
 mod event_handler;
 
-use compute_api::api::v1::ComputeApiClient;
+use compute_api::api::v1::client::ComputeApiClient;
 
 use figment::{
     providers::{Env, Format, Serialized, Toml},

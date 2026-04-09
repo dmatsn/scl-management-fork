@@ -39,7 +39,7 @@ impl IntoResponse for VolumeManagerError {
 }
 
 /// Returns a [`RouterType`] object containing all `/volumes` endpoints.
-pub fn router() -> RouterType<super::AppState> {
+pub fn router() -> RouterType<super::service::AppState> {
     let mut router = RouterType::new();
 
     register_documented_route!(router, "/volumes", docs_volumes, [

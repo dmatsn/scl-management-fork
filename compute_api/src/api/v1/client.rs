@@ -127,6 +127,14 @@ impl ComputeApiClient {
         Ok(())
     }
 
+    /// Updates the [Vm] with the specified [Uuid].
+    ///
+    /// Note that several limitations apply. They are documented in the Node API architecture
+    /// section of published SCL docs.
+    pub async fn update_vm(&self, url: &str, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        self.create_vm_with_uuid(url, uuid, vm_config).await
+    }
+
     /// Starts a [Vm] by its [Uuid].
     pub async fn start_vm(&self, url: &str, uuid: &Uuid) -> Result<()> {
         let url = format!("{}{}/vms/{}/start", url, self.base_path, uuid);
