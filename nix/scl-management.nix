@@ -92,13 +92,13 @@ in
     compute-api = craneLib.buildPackage (commonArgs // {
       inherit cargoArtifacts;
       inherit (craneLib.crateNameFromCargoToml { cargoToml = ../compute_api/Cargo.toml; }) pname;
-      cargoExtraArgs = "-p compute-api --features=server";
+      cargoExtraArgs = "-p compute-api --no-default-features --features=server";
     });
 
     compute-api-client = craneLib.buildPackage (commonArgs // {
       inherit cargoArtifacts;
       inherit (craneLib.crateNameFromCargoToml { cargoToml = ../compute_api/Cargo.toml; }) pname;
-      cargoExtraArgs = "-p compute-api --features=client";
+      cargoExtraArgs = "-p compute-api --no-default-features --features=client";
     });
 
     compute-api-json-schema = craneLib.buildPackage (commonArgs // {
@@ -118,7 +118,6 @@ in
     inherit cargoArtifacts;
     nativeBuildInputs = testNativeBuildInputs;
     doCheck = true;
-    cargoExtraArgs = "--features=server";
   });
 
   docs = craneLib.cargoDoc (commonArgs // {
@@ -138,7 +137,6 @@ in
   coverage = craneLib.cargoTarpaulin (commonArgs // {
     inherit cargoArtifacts;
     nativeBuildInputs = testNativeBuildInputs;
-    cargoExtraArgs = "--features=server";
     cargoTarpaulinExtraArgs = "--skip-clean --out xml --out html --output-dir $out";
     postInstall = ''
       ${yq-go}/bin/yq -p=xml '.coverage.+@line-rate' $out/cobertura.xml | awk '{printf("Coverage %.2f% \n",($1 * 100) )}' > $out/coverage_percent.txt
