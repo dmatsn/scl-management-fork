@@ -2,9 +2,7 @@
 { config, pkgs, lib, ... }:
 let
   cfg = config.services.scl.computeApi;
-
   cloud-hypervisor-firmware = (pkgs.callPackage ../misc/cloud-hypervisor-rust-firmware.nix { });
-  cloud-hypervisor-bin = (pkgs.callPackage ../misc/cloud-hypervisor.nix { });
 in
 {
   # "User interface" for the service.
@@ -75,7 +73,7 @@ in
         "${pkgs.coreutils}/bin/kill"
         pkgs.iproute2
         pkgs.qemu-utils
-        cloud-hypervisor-bin
+        pkgs.cloud-hypervisor
       ];
     };
   };
