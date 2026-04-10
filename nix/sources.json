@@ -17,10 +17,10 @@
         "homepage": "",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "b3d51a0365f6695e7dd5cdf3e180604530ed33b4",
-        "sha256": "1p015n2jb2sjx15cny60kch4d6k59ff0xrxa51kacrffkswl7y72",
+        "rev": "4c1018dae018162ec878d42fec712642d214fdfa",
+        "sha256": "18ggs7jwmpi58k7xza4axy3cjs17c596ihq5y70h6sryz2hypgba",
         "type": "tarball",
-        "url": "https://github.com/NixOS/nixpkgs/archive/b3d51a0365f6695e7dd5cdf3e180604530ed33b4.tar.gz",
+        "url": "https://github.com/NixOS/nixpkgs/archive/4c1018dae018162ec878d42fec712642d214fdfa.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "openapi-proxy": {
