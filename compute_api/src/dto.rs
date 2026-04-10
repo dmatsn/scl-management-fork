@@ -184,7 +184,28 @@ pub enum LocalVolume {
 
     /// A volume from a remote image with the size (should be at least
     /// as large as the image) specified in MebiBytes.
-    RemoteImage { size_mib: u64, url: String },
+    RemoteImage {
+        size_mib: u64,
+        url: String,
+        image_type: ImageType,
+    },
+}
+
+#[derive(Debug, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ImageType {
+    /// Block device without no additional metadata.
+    Raw,
+
+    /// Successor of Qcow (QEMU Copy On Write).
+    Qcow2,
+
+    /// Virtual Hard Disk with a fixed image size.
+    Vhd,
+
+    /// Virtual Hard Disk v2.
+    Vhdx,
 }
 
 /// Represents a PCI passthrough device (VFIO).

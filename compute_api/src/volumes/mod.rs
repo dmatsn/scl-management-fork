@@ -8,12 +8,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tracing::log::{error, info, warn};
+use tracing::log::{debug, error, info, warn};
 use uuid::Uuid;
 
 use self::error::Result;
 pub use self::error::VolumeManagerError;
-use crate::dto::{LocalVolume, Volume, VolumeConfig, VolumeStatus, VolumeVmUsage};
+use crate::dto::{ImageType, LocalVolume, Volume, VolumeConfig, VolumeStatus, VolumeVmUsage};
 
 /// File name where the user-provided cloud-init network content gets stored.
 const NETWORK_CONFIG_FILE: &str = "network.yaml";
@@ -23,6 +23,8 @@ const URL_FILE: &str = "url.txt";
 const USER_DATA_FILE: &str = "user-data.yaml";
 /// File name of the resulting volume.
 const VOLUME_FILE: &str = "volume";
+/// File name of persisted [`VolumeConfig`] objects.
+const VOLUME_CONFIG_FILE: &str = "config.json";
 
 #[derive(Clone, Debug)]
 pub struct VolumeManager {
@@ -60,7 +62,7 @@ impl VolumeManager {
 
     /// Returns a list of all volume identifiers.
     pub async fn get_volumes_uuid(&self) -> Result<Vec<Uuid>> {
-        log::debug!("VolumeManager: Get volumes.");
+        debug!("VolumeManager: Get volumes.");
 
         let mut uuids = vec![];
         let vols = get_volume_dirs(self.root_dir.as_path())?;
@@ -88,11 +90,9 @@ impl VolumeManager {
     /// Returns the [`Volume`] for the given [`Uuid`] or raises [`VolumeManagerError::VolumeDoesNotExist`]
     /// if the volumes does not exist.
     pub async fn get_volume(&self, uuid: &Uuid) -> Result<Volume> {
-        log::debug!("VolumeManager: Get volume.");
+        debug!("VolumeManager: Get volume.");
 
-        let vol_file = self.get_volume_file_path(uuid);
-        let cfg = read_volume_config_from_fs(vol_file.as_path())?;
-
+        let config = self.read_volume_config(uuid)?;
         let vm_usage = {
             let _guard = self.fs_lock.lock().await;
             match self.danger_get_volume_vm_usage(uuid)? {
@@ -102,15 +102,30 @@ impl VolumeManager {
         };
 
         Ok(Volume {
-            config: VolumeConfig::LocalVolume(cfg),
+            config,
             status: VolumeStatus { vm_usage },
         })
+    }
+
+    /// Returns the `ImageType` of the given [`Uuid`].
+    pub fn get_volume_image_type(&self, uuid: &Uuid) -> Result<ImageType> {
+        use crate::dto::LocalVolume as LV;
+        use VolumeConfig::*;
+
+        let t = match self.read_volume_config(uuid)? {
+            VolumePath(_) => Err(VolumeManagerError::Unsupported)?,
+            LocalVolume(LV::Empty(_)) => ImageType::Raw,
+            LocalVolume(LV::CloudInit(_)) => ImageType::Raw,
+            LocalVolume(LV::RemoteImage { image_type, .. }) => image_type,
+        };
+
+        Ok(t)
     }
 
     /// Deletes the [`Volume`] for the given [`Uuid`] or raises [`VolumeManagerError::VolumeDoesNotExist`]
     /// if the volumes does not exist.
     pub async fn delete_volume(&self, uuid: &Uuid) -> Result<()> {
-        log::debug!("VolumeManager: Delete volume.");
+        debug!("VolumeManager: Delete volume.");
 
         let vol_dir = self.get_volume_dir_path(uuid);
         let _guard = self.fs_lock.lock().await;
@@ -123,7 +138,7 @@ impl VolumeManager {
     /// Create the [`Volume`] for the given [`Uuid`]. Raises [`VolumeManagerError::UpdateDenied`]
     /// if a volume for the same UUID already exists.
     pub async fn create_volume(&self, uuid: &Uuid, cfg: &VolumeConfig) -> Result<PathBuf> {
-        log::debug!("VolumeManage: Create volume.");
+        debug!("VolumeManage: Create volume.");
 
         // Deny any updates to existing volumes.
         let vol_dir = self.get_volume_dir_path(uuid);
@@ -137,7 +152,11 @@ impl VolumeManager {
                 error!("SCL-style Volume paths are currently not supported!");
                 Err(VolumeManagerError::Unsupported)
             }
-            VolumeConfig::LocalVolume(l) => create_volume(vol_dir.as_path(), l).await,
+            VolumeConfig::LocalVolume(l) => {
+                fs::create_dir_all(&vol_dir)?;
+                self.write_volume_config(uuid, cfg)?;
+                create_volume(vol_dir.as_path(), l).await
+            }
         }
     }
 
@@ -242,6 +261,26 @@ impl VolumeManager {
         };
         Ok(())
     }
+
+    /// Reads the persisted volume config form the local file system.
+    fn read_volume_config(&self, uuid: &Uuid) -> Result<VolumeConfig> {
+        let config_path = self.get_volume_dir_path(uuid).join(VOLUME_CONFIG_FILE);
+        if !config_path.exists() {
+            return Err(VolumeManagerError::VolumeDoesNotExist);
+        }
+
+        let file = File::open(config_path).map_err(VolumeManagerError::Io)?;
+        serde_json::from_reader(file).map_err(|e| {
+            VolumeManagerError::Parsing(format!("Failed to parse Volume config for {uuid}: {e}"))
+        })
+    }
+
+    /// Persists the volume config on the local file system.
+    fn write_volume_config(&self, uuid: &Uuid, config: &VolumeConfig) -> Result<()> {
+        let config_path = self.get_volume_dir_path(uuid).join(VOLUME_CONFIG_FILE);
+        let file = File::create(config_path).map_err(VolumeManagerError::Io)?;
+        serde_json::to_writer_pretty(file, &config).map_err(|e| VolumeManagerError::Io(e.into()))
+    }
 }
 
 /// Returns all file paths stored under the provided `volumes_root` [`Path`].
@@ -260,83 +299,20 @@ fn get_volume_dirs(volumes_root: &Path) -> Result<Vec<PathBuf>> {
     Ok(vols)
 }
 
-/// Returns the [`LocalVolume`] of the provided `vol_path` [`Path`].
-fn read_volume_config_from_fs(vol_path: &Path) -> Result<LocalVolume> {
-    if !vol_path.exists() {
-        return Err(VolumeManagerError::VolumeDoesNotExist);
-    }
-
-    let vol_dir = {
-        use std::io::{Error, ErrorKind};
-        vol_path.parent().ok_or(VolumeManagerError::Io(Error::new(
-            ErrorKind::NotFound,
-            "Volume directory does not exist.",
-        )))?
-    };
-
-    // Determine the size of the data carrier and convert to MiB.
-    let size_mib = bytes_to_mib(fs::metadata(vol_path)?.len());
-    log::debug!("Volume size: {}", size_mib);
-
-    // Determine the variant of the volume by checking if:
-    // a) URL_FILE file exists -> LocalVolume::RemoteImage
-    // b) USER_DATA_FILE && NETWORK_CONFIG_FILE files exists -> LocalVolume::CloudInit
-    // c) no meta file exists -> LocalVolume::Empty
-    let volume = {
-        let url_path = vol_dir.join(URL_FILE);
-        let user_data_path = vol_dir.join(USER_DATA_FILE);
-        let network_config_path = vol_dir.join(NETWORK_CONFIG_FILE);
-
-        if url_path.exists() {
-            log::debug!("{} exists -> LocalVolume::RemoteImage", URL_FILE);
-            LocalVolume::RemoteImage {
-                size_mib,
-                url: fs::read_to_string(url_path)?,
-            }
-        } else if user_data_path.exists() && network_config_path.exists() {
-            log::debug!(
-                "{} && {} exist -> LocalVolume::CloudInit",
-                USER_DATA_FILE,
-                NETWORK_CONFIG_FILE
-            );
-
-            use serde_json::Value;
-            let user_data_file = File::open(user_data_path)?;
-            let user_data: Value = serde_yaml::from_reader(user_data_file).unwrap_or(Value::Null);
-
-            let network_config_file = File::open(network_config_path)?;
-            let network_config: Value =
-                serde_yaml::from_reader(network_config_file).unwrap_or(Value::Null);
-
-            let cloud_init_config = serde_json::json!({
-                "user-data": user_data,
-                "network": network_config
-            });
-
-            LocalVolume::CloudInit(cloud_init_config)
-        } else {
-            log::debug!("No meta file exists -> LocalVolume::Empty");
-            LocalVolume::Empty(size_mib)
-        }
-    };
-
-    Ok(volume)
-}
-
 /// Creates a new [`LocalVolume`] on the disk and returns the [`PathBuf`] where it is stored.
 async fn create_volume(vol_dir: &Path, volume: &LocalVolume) -> Result<PathBuf> {
-    fs::create_dir_all(vol_dir)?;
-
     use LocalVolume::*;
     match volume {
         Empty(size_mib) => create_empty_volume(vol_dir, *size_mib),
-        RemoteImage { size_mib, url } => {
-            create_volume_from_remote_image(vol_dir, *size_mib, url).await
-        }
+        RemoteImage {
+            size_mib,
+            url,
+            image_type: _,
+        } => create_volume_from_remote_image(vol_dir, *size_mib, url).await,
         CloudInit(config) => create_volume_from_cloud_init(vol_dir, config),
     }
     .map_err(|e| {
-        log::warn!("Local volume creation failed, cleaning up directory: {}", e);
+        warn!("Local volume creation failed, cleaning up directory: {}", e);
         if let Err(io_e) = fs::remove_dir_all(vol_dir).map_err(VolumeManagerError::Io) {
             io_e
         } else {
@@ -440,14 +416,11 @@ async fn create_volume_from_remote_image(
     size_mib: u64,
     url: &str,
 ) -> Result<PathBuf> {
-    log::debug!("create_volume_from_remote_image");
+    debug!("create_volume_from_remote_image");
     let size_in_bytes = mib_to_bytes(size_mib);
-    // Write the URL of the remote image to a file to be able to reconstruct the local state of
-    // the volume.
-    fs::write(vol_dir.join(URL_FILE), url)?;
 
-    let vol_path = vol_dir.join("volume");
-    log::info!("fetch size of {}", url);
+    let vol_path = vol_dir.join(VOLUME_FILE);
+    info!("fetch size of {}", url);
 
     let client = reqwest::Client::new();
     // Determine the remote image's size before fetching its data.
@@ -460,25 +433,24 @@ async fn create_volume_from_remote_image(
         return Err(VolumeManagerError::RemoteImageExceedsVolumeSize);
     }
 
-    log::info!(
+    info!(
         "allocate {} bytes of disk space for {}",
         size_in_bytes,
         vol_path.to_string_lossy()
     );
-
     allocate(&vol_path, size_in_bytes)?;
 
-    log::info!("fetch image data from {}", url);
+    info!("fetch image data from {}", url);
     let mut response = fetch_image(&client, url).await?;
 
-    log::info!("write image data to {}", vol_path.to_string_lossy());
+    info!("write image data to {}", vol_path.to_string_lossy());
     let mut file = File::create(&vol_path)?;
 
     while let Some(bytes) = response.chunk().await? {
         file.write_all(bytes.as_ref())?;
     }
 
-    log::info!(
+    info!(
         "resize {} to {} bytes",
         vol_path.to_string_lossy(),
         size_in_bytes
@@ -498,8 +470,6 @@ fn create_volume_from_cloud_init(
 ) -> Result<PathBuf> {
     use VolumeManagerError::CloudInit as CloudInitError;
 
-    let vol_path = vol_dir.join("volume");
-
     if !cloud_init_config.is_object() {
         return Err(CloudInitError(format!(
             "cloud_init_config is not a JSON object: {}",
@@ -507,11 +477,11 @@ fn create_volume_from_cloud_init(
         )));
     }
 
-    // Transfrom JSON into YAML
+    // Transform JSON into YAML.
     let config_yaml = serde_yaml::to_value(cloud_init_config)
         .map_err(|e| CloudInitError(format!("Failed to transform JSON to YAML: {}", e)))?;
 
-    // Create USER_DATA_FILE_NAME file
+    // Create USER_DATA_FILE_NAME file.
     let user_data_path = vol_dir.join(USER_DATA_FILE);
     let mut user_data_file = File::create(&user_data_path)
         .map_err(|e| CloudInitError(format!("Failed to create {}: {}", USER_DATA_FILE, e)))?;
@@ -524,7 +494,7 @@ fn create_volume_from_cloud_init(
         })?;
     }
 
-    // Create NETWORK_CONFIG_FILE file
+    // Create NETWORK_CONFIG_FILE file.
     let network_path = vol_dir.join(NETWORK_CONFIG_FILE);
     let network_file = File::create(&network_path)
         .map_err(|e| CloudInitError(format!("Failed to create {}: {}", NETWORK_CONFIG_FILE, e)))?;
@@ -533,7 +503,8 @@ fn create_volume_from_cloud_init(
             .map_err(|e| CloudInitError(format!("Failed to write network YAML: {}", e)))?;
     }
 
-    // Generate cloud-init.iso
+    // Generate cloud-init.iso.
+    let vol_path = vol_dir.join(VOLUME_FILE);
     let output = std::process::Command::new("cloud-localds")
         .args([
             "--network-config",
@@ -555,7 +526,7 @@ fn create_volume_from_cloud_init(
 }
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
 
     use super::*;
 
@@ -623,5 +594,80 @@ mod test {
         let _ = fs::remove_file(user_data_path);
         let _ = fs::remove_file(network_path);
         let _ = fs::remove_file(cloud_init_path);
+    }
+
+    /// Removes all files created by the Volume Manager.
+    pub fn clean_up_temp_vol_files(vol_manager: VolumeManager) {
+        fs::remove_dir_all(vol_manager.root_dir).unwrap();
+    }
+
+    /// Returns a volume manager with a temporary root dir.
+    ///
+    /// Make sure to call [`clean_up_temp_vol_files`] at the end.
+    pub fn temp_vol_manager() -> VolumeManager {
+        // Create a temporary directory.
+        use std::time::SystemTime;
+        let ts = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let path = std::env::temp_dir()
+            .join("scl-vol-mgr-test")
+            .join((ts.as_nanos() % 1000000000000).to_string()); // Need nanos to avoid collision with other tests.
+        fs::create_dir_all(&path).unwrap();
+
+        VolumeManager::new(path.as_path())
+    }
+
+    /// Prepares some volume manager with some dummy test data (UUID dirs and serialized volume
+    /// configs - no actual volumes) and returns the manager & dummy data.
+    ///
+    /// Make sure to call [`clean_up_temp_vol_files`] at the end.
+    pub fn temp_vol_manager_with_dummy_vols() -> (VolumeManager, Vec<(Uuid, VolumeConfig)>) {
+        let mgr = temp_vol_manager();
+        let dummy_data = vec![
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1335,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Raw,
+                }),
+            ),
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1337,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Qcow2,
+                }),
+            ),
+            (
+                Uuid::parse_str("00000000-0000-0000-0000-000000000008").unwrap(),
+                VolumeConfig::LocalVolume(LocalVolume::RemoteImage {
+                    size_mib: 1339,
+                    url: "https//example.com".to_string(),
+                    image_type: ImageType::Vhdx,
+                }),
+            ),
+        ];
+
+        for (uuid, config) in dummy_data.iter() {
+            // Prepare volume dir (often used to check if vol exists).
+            fs::create_dir_all(mgr.get_volume_dir_path(&uuid)).unwrap();
+            mgr.write_volume_config(&uuid, &config).unwrap();
+        }
+
+        (mgr, dummy_data)
+    }
+
+    #[test]
+    fn test_volume_serde() {
+        let (mgr, dummy_vols) = temp_vol_manager_with_dummy_vols();
+        for (uuid, config) in dummy_vols.iter() {
+            let read_config = mgr.read_volume_config(uuid).unwrap();
+            assert_eq!(&read_config, config);
+        }
+
+        clean_up_temp_vol_files(mgr)
     }
 }

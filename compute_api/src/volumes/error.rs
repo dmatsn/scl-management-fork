@@ -43,6 +43,9 @@ pub enum VolumeManagerError {
 
     /// A condition that should not occur.
     ApplicationError,
+
+    /// Parsing of the persisted volume config failed.
+    Parsing(String),
 }
 
 impl std::error::Error for VolumeManagerError {
@@ -77,6 +80,7 @@ impl std::fmt::Display for VolumeManagerError {
             VolumeIsBusy => write!(f, "Can't delete volume: volume is busy"),
             ApplicationError => write!(f, "Application error"),
             UpdateDenied => write!(f, "Can't overwrite an existing volume"),
+            Parsing(e) => write!(f, "Failed to parse persisted volume config file: {}", e),
         }
     }
 }

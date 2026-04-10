@@ -118,6 +118,7 @@ in
     inherit cargoArtifacts;
     nativeBuildInputs = testNativeBuildInputs;
     doCheck = true;
+    cargoExtraArgs = "--features=server";
   });
 
   docs = craneLib.cargoDoc (commonArgs // {
@@ -137,6 +138,7 @@ in
   coverage = craneLib.cargoTarpaulin (commonArgs // {
     inherit cargoArtifacts;
     nativeBuildInputs = testNativeBuildInputs;
+    cargoExtraArgs = "--features=server";
     cargoTarpaulinExtraArgs = "--skip-clean --out xml --out html --output-dir $out";
     postInstall = ''
       ${yq-go}/bin/yq -p=xml '.coverage.+@line-rate' $out/cobertura.xml | awk '{printf("Coverage %.2f% \n",($1 * 100) )}' > $out/coverage_percent.txt

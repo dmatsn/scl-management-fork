@@ -17,7 +17,9 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
-use crate::dto::{NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus};
+use crate::dto::{
+    ImageType, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus,
+};
 use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
 
@@ -177,15 +179,35 @@ impl CloudHypervisor {
         Ok(())
     }
 
-    /// Translates an [VmConfig] object into a *Cloud Hypervisor VmConfig* JSON string.
+    /// Returns a list containing the local paths and CHV image types of the provided volume UUIDs.
+    fn volume_paths_and_types(
+        vol_mgr: &VolumeManager,
+        vol_uuids: &[Uuid],
+    ) -> Result<Vec<(PathBuf, &'static str)>> {
+        vol_uuids
+            .iter()
+            .map(|uuid| {
+                let path = vol_mgr.get_volume_file_path(uuid);
+                let image_type = match vol_mgr.get_volume_image_type(uuid)? {
+                    ImageType::Raw => "Raw",
+                    ImageType::Qcow2 => "Qcow2",
+                    ImageType::Vhd => "FixedVhd",
+                    ImageType::Vhdx => "Vhdx",
+                };
+                Ok((path, image_type))
+            })
+            .collect::<Result<Vec<_>>>()
+    }
+
+    /// Translates an [`VmConfig`] object into a *Cloud Hypervisor VmConfig* JSON string.
     fn vm_create_body_from_config(
         &self,
         vm_config: &VmConfig,
-        local_volumes: Vec<PathBuf>,
+        volume_paths_and_types: Vec<(PathBuf, &'static str)>,
     ) -> serde_json::Value {
         let mut disks: Vec<serde_json::Value> = Vec::new();
-        for vol in local_volumes {
-            disks.push(serde_json::json!({ "path": &vol.to_string_lossy(), "readonly": false }))
+        for (vol_path, vol_type) in volume_paths_and_types {
+            disks.push(serde_json::json!({ "path": &vol_path.to_string_lossy(), "readonly": false, "image_type": vol_type }))
         }
 
         let mut netdevs: Vec<serde_json::Value> = Vec::new();
@@ -648,14 +670,11 @@ impl Hypervisor for CloudHypervisor {
 
         // Create the VM if it does not exist.
         if simple_api_command(&mut socket, "GET", "vm.info", None).is_err() {
-            // Generate the CHV VMM config.
-            let volume_paths = vm_config
-                .block_devices
-                .iter()
-                .map(|uuid| self.volume_manager.get_volume_file_path(uuid))
-                .collect::<Vec<_>>();
+            // Prepare volume paths and CHV image types.
+            let volume_parts =
+                Self::volume_paths_and_types(&self.volume_manager, &vm_config.block_devices)?;
             let vmm_config = self
-                .vm_create_body_from_config(&vm_config, volume_paths)
+                .vm_create_body_from_config(&vm_config, volume_parts)
                 .to_string();
 
             let resp = simple_api_command(&mut socket, "PUT", "vm.create", Some(&vmm_config))?;
@@ -894,9 +913,9 @@ impl LiveVmUpdateDelta {
         }
 
         // Add instructions for attaching volumes.
-        for volume_uuid in &self.attach_volumes {
-            let vol_path = vol_manager.get_volume_file_path(volume_uuid);
-            let req_body = json!({ "path": vol_path.to_string_lossy(), "readonly": false });
+        let add_vols = CloudHypervisor::volume_paths_and_types(vol_manager, &self.attach_volumes)?;
+        for (vol_path, vol_type) in add_vols {
+            let req_body = json!({ "path": vol_path.to_string_lossy(), "readonly": false, "image_type": vol_type });
             instructions.push(("vm.add-disk", req_body));
         }
 
@@ -1571,7 +1590,7 @@ mod test {
         let disk_paths: Vec<_> = config
             .block_devices
             .iter()
-            .map(|u| hv.volume_manager.get_volume_file_path(u))
+            .map(|u| (hv.volume_manager.get_volume_file_path(u), "Raw"))
             .collect();
 
         let expected_vm_create_body = r#"
@@ -1592,11 +1611,13 @@ mod test {
             "disks": [
                 {
                     "path": "/run/compute-api/volumes/00000000-0000-0000-0000-000000000001/volume",
-                    "readonly": false
+                    "readonly": false,
+                    "image_type": "Raw"
                 },
                 {
                     "path": "/run/compute-api/volumes/00000000-0000-0000-0000-000000000002/volume",
-                    "readonly": false
+                    "readonly": false,
+                    "image_type": "Raw"
                 }
             ],
             "memory": {
@@ -1713,7 +1734,7 @@ mod test {
 
     #[test]
     fn test_vm_config_diff_to_chv_api_instructions() {
-        let vol_manager = vol_manager("/foo");
+        let (vol_manager, _) = volumes::test::temp_vol_manager_with_dummy_vols();
         let empty_chv_info = chv_api_types::VmInfo {
             config: chv_api_types::Config {
                 cpus: chv_api_types::Cpus {
@@ -1761,8 +1782,9 @@ mod test {
         // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L236.
         let uuid5 = Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap();
         let uuid7 = Uuid::parse_str("00000000-0000-0000-0000-000000000007").unwrap();
+        let uuid8 = Uuid::parse_str("00000000-0000-0000-0000-000000000008").unwrap();
         let diff = LiveVmUpdateDelta {
-            attach_volumes: vec![uuid5, uuid7],
+            attach_volumes: vec![uuid5, uuid7, uuid8],
             ..Default::default()
         };
         let instr = diff
@@ -1771,11 +1793,15 @@ mod test {
         let expected_instr = vec![
             (
                 "vm.add-disk",
-                json!({ "path": vol_manager.get_volume_file_path(&uuid5), "readonly": false }),
+                json!({ "path": vol_manager.get_volume_file_path(&uuid5), "readonly": false, "image_type": "Raw" }),
             ),
             (
                 "vm.add-disk",
-                json!({ "path": vol_manager.get_volume_file_path(&uuid7), "readonly": false }),
+                json!({ "path": vol_manager.get_volume_file_path(&uuid7), "readonly": false, "image_type": "Qcow2" }),
+            ),
+            (
+                "vm.add-disk",
+                json!({ "path": vol_manager.get_volume_file_path(&uuid8), "readonly": false, "image_type": "Vhdx" }),
             ),
         ];
         assert_eq!(instr, expected_instr);
@@ -1841,5 +1867,7 @@ mod test {
             ("vm.remove-device", json!({ "id": "_device9002" })),
         ];
         assert_eq!(instr, expected_instr);
+
+        volumes::test::clean_up_temp_vol_files(vol_manager);
     }
 }

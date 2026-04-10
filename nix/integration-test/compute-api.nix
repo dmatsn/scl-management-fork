@@ -54,7 +54,8 @@
       "local_volume": {
         "remote_image": {
           "size_mib": 4096,
-          "url": "http://localhost:9999/ubuntu-22.04-server-cloudimg-amd64.raw"
+          "url": "http://localhost:9999/ubuntu-22.04-server-cloudimg-amd64.raw",
+          "image_type": "raw"
         }
       }
     }
@@ -63,7 +64,8 @@
       "local_volume": {
         "remote_image": {
           "size_mib": 4096,
-          "url": "http://localhost:9999/this-image-does-not-exist.raw"
+          "url": "http://localhost:9999/this-image-does-not-exist.raw",
+          "image_type": "qcow2"
         }
       }
     }
