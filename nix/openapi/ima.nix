@@ -46,7 +46,7 @@ pkgs.stdenv.mkDerivation rec {
     )
 
     # Overwrite title.
-    | .info.tile = "im-api"' openapi.json > tmp.json
+    | .info.title = "im-api"' openapi.json > tmp.json
 
     # Add OAP authorization rules.
     jq -s '.[0] * .[1]' tmp.json ${./x-request-rules.json} > ima.json
