@@ -26,7 +26,7 @@ clap = { version = "4.5", features = ["derive"] }
 figment = { version = "0.10", default-features = false, features = ["env", "toml"] }
 log = { version = "0.4", features = ["std", "serde"] }
 reqwest = { version = "0.13", default-features = false }
-schemars = { version = "0.9", features = ["preserve_order", "uuid1"] }
+schemars = { version = "0.9", features = ["uuid1"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 simple_logger = { version = "5.1", default-features = false }
