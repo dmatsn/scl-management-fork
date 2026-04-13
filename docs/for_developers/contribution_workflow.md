@@ -89,6 +89,7 @@ In most cases, the answer will be a combination.
 - Write a good commit message.
     * See: [https://cbea.ms/git-commit/](https://cbea.ms/git-commit/)
     * Write about the "What", "Why", the impact (high-level perspective) for the project, and important design aspects such as tradeoffs taken.
+    * Every commit must contain a sign-off line like `Signed-off-by: Joe Smith <joe.smith@email.com>` using your real name and email address to show that you accept the terms of the Developer Certificate of Origin version 1.1 available at `DCO.txt` or https://developercertificate.org/. Sign-offs can be appended automatically to the commit message by setting `user.name` and `user.email` in your Git configuration and by passing the `-s` option to `git commit`.
     * Reference related resources (e.g., documentation, issues, ...).
     * Voice: We strongly prefer commit messages in imperative voice: This works well with the following mental model: "When you add / cherrypick this commit, it will `$commit_title_line` (to the code base). Or do you want to revert `$commit_title_line`?
     * Title: Use a short, descriptive title and [sentence case](https://en.wikipedia.org/wiki/Letter_case#Sentence_case) without a dot at the end. If possible, identify the high-level component (the crate / "`doc`" / "`nix`") at the beginning, in lowercase, potentially abbreviated (like "`l3-ctrl`"), and followed by a colon and space.
