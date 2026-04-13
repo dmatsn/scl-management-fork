@@ -653,8 +653,8 @@ pub(crate) mod test {
 
         for (uuid, config) in dummy_data.iter() {
             // Prepare volume dir (often used to check if vol exists).
-            fs::create_dir_all(mgr.get_volume_dir_path(&uuid)).unwrap();
-            mgr.write_volume_config(&uuid, &config).unwrap();
+            fs::create_dir_all(mgr.get_volume_dir_path(uuid)).unwrap();
+            mgr.write_volume_config(uuid, config).unwrap();
         }
 
         (mgr, dummy_data)
