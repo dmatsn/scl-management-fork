@@ -65,9 +65,13 @@ in
       };
 
       serviceConfig.Restart = "always";
+      serviceConfig.Slice = "computeapi.slice";
+
       unitConfig.StartLimitIntervalSec = "10";
       unitConfig.StartLimitBurst = "20";
+
       script = "exec ${pkgs.scl.compute-api}/bin/compute-api";
+
       path = [
         pkgs.cloud-utils
         "${pkgs.coreutils}/bin/kill"
