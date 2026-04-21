@@ -25,6 +25,7 @@ pkgs.mkShell {
     protobuf
     qemu-utils
     ripgrep
+    rust-analyzer
     rustToolchain
     shellcheck
     terraform
