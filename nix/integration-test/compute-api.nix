@@ -108,7 +108,8 @@
         f"{EMPTY_VOLUME_1_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "loltap" } } ],
-      "target_state": "running"
+      "target_state": "running",
+      "vsock": True
     }
 
     VM_CONFIG_2 = {
@@ -130,7 +131,8 @@
         f"{EMPTY_VOLUME_2_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "footap" } } ],
-      "target_state": "running"
+      "target_state": "running",
+      "vsock": False,
     }
 
     def prepare_tap_interface():
@@ -146,9 +148,14 @@
 
     # Returns the full path of the CHV socket file of the main VM we use for testing.
     def socket_file():
-        pid_files = computeApi.succeed(f"ls {VMM_RUN_DIR}").split()
+        pid_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/*.sock").split()
         assert len(pid_files) == 1
-        return f"{VMM_RUN_DIR}/{pid_files[0]}"
+        return pid_files[0]
+    
+    def vsock_file():
+        vsock_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/ch.vsock").split()
+        assert len(vsock_files) == 1
+        return vsock_files[0]
 
     # Similar to CURL_BODY but using the unix domain socket file of the CHV of the main VM we use for testing.
     def curl_chv_body():
@@ -281,6 +288,9 @@
     print("Check if the PID/Socket file exists")
     pid_file = socket_file()
 
+    print("Check if the vsock socket exists")
+    vsock_file = vsock_file()
+
     print("Main folder structure")
     output = computeApi.succeed("tree -L 10 /var/lib/compute-api/")
     print(output)
@@ -319,6 +329,10 @@
     assert "footap" in vm_info, "Tap interface footap should be attached after live update"
     assert EMPTY_VOLUME_1_UUID not in vm_info, f"{EMPTY_VOLUME_1_UUID} should be detached after live update"
     assert EMPTY_VOLUME_2_UUID in vm_info, f"{EMPTY_VOLUME_2_UUID} should be attached after live update"
+
+    print("Verify that vsock is now disabled")
+    assert vm_info_json["config"]["vsock"] is None
+    computeApi.fail(f"ls {vsock_file}")
 
     print("Verify volume changes after live update")
     vol = json.loads(computeApi.succeed(f"{CURL_BODY} http://127.0.0.1:4242/compute/v1/volumes/{EMPTY_VOLUME_1_UUID}"))

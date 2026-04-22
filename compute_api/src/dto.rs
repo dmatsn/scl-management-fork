@@ -47,6 +47,9 @@ pub struct VmConfig {
     pub target_state: TargetVmStatus,
     #[serde(default)]
     pub pci_devices: Vec<PciDevice>,
+    /// If enabled, create VSock sockets in the VM's runtime directory.
+    #[serde(default)]
+    pub vsock: bool,
 }
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
