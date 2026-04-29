@@ -4,10 +4,12 @@
 {
   name = "ComputeAPI Test";
 
+  interactive.sshBackdoor.enable = true;
+
   nodes.computeApi = {
     virtualisation.memorySize = 3072;
     virtualisation.diskSize = 8192;
-
+    virtualisation.graphics = false;
     services.scl.computeApi = {
       enable = true;
       logLevel = "DEBUG";
@@ -47,6 +49,7 @@
     VMM_TMP_DIR = f"/var/tmp/compute-api/vms/{VM_UUID}"
     VMM_RUN_DIR = f"/var/run/compute-api/vms/{VM_UUID}"
     VMM_DATA_DIR = f"/var/lib/compute-api/vms/{VM_UUID}"
+    VMM_VIRTIOFS_DIR = f"{VMM_DATA_DIR}/virtiofs-share"
 
     VOLUME_ROOT = "/var/lib/compute-api/volumes";
 
@@ -99,6 +102,9 @@
       }
     }
 
+    VM_VIRTIOFS_TAG = "test123"
+    VM_VIRTIOFS_CONFIG = [ { "host_path": VMM_VIRTIOFS_DIR, "tag": VM_VIRTIOFS_TAG } ]
+
     VM_CONFIG = {
       "boot_variant": "cloud_image",
       "vcpu": 2,
@@ -109,8 +115,9 @@
         f"{EMPTY_VOLUME_1_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "loltap" } } ],
-      "target_state": "running",
-      "vsock": True
+      "vsock": True,
+      "virtiofs": VM_VIRTIOFS_CONFIG,
+      "target_state": "running"
     }
 
     VM_CONFIG_2 = {
@@ -134,9 +141,16 @@
         f"{EMPTY_VOLUME_2_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "footap" } } ],
-      "target_state": "running",
       "vsock": False,
+      "virtiofs": VM_VIRTIOFS_CONFIG,
+      "target_state": "running"
     }
+
+    SSHPASS = (
+        "sshpass -p 'seven' "
+        "ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t "
+        "seven@192.168.10.42"
+    )
 
     def prepare_tap_interface():
         computeApi.execute("ip tuntap add tap01 mode tap")
@@ -298,19 +312,28 @@
     output = computeApi.succeed("tree -L 10 /var/lib/compute-api/")
     print(output)
 
-    print("Check if the particle_vmm process is running")
-    computeApi.succeed(f'systemctl is-active --quiet cloudhypervisor-{VM_UUID.replace("-", "")}')
+    print("Check if the vm services are running")
+    systemd_id = VM_UUID.replace("-", "")
+    computeApi.succeed(f'systemctl is-active --quiet cloudhypervisor-{systemd_id}')
+    computeApi.succeed(f'systemctl is-active --quiet virtiofs-{systemd_id}-{VM_VIRTIOFS_TAG}')
 
     print("Try to ping the VM")
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
 
     print("Try to access the VM via SSH")
-    output = computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 ip a"
-    )
+    output = computeApi.wait_until_succeeds(f"{SSHPASS} ip a")
     print("Check guest-side tap device mac address")
     print(output)
     assert "50:52:54:43:4c:31" in output
+
+    print("virtiofs: Verify that the shared directory has been created on the host")
+    computeApi.succeed(f"test -d {VMM_VIRTIOFS_DIR}")
+    print("virtiofs: Mount the virtiofs device within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG} /media")
+    print("virtiofs: Create a file from within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo touch /media/test")
+    print("virtiofs: Check whether the file now also exists on the host")
+    computeApi.succeed(f"test -f {VMM_VIRTIOFS_DIR}/test")
 
     print("Perform a live update of the VM")
     status = computeApi.succeed(
@@ -319,7 +342,7 @@
     assert status == '200'
 
     print("Ssh still works and we can already observe some changes")
-    output = computeApi.wait_until_succeeds("sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 lscpu")
+    output = computeApi.wait_until_succeeds(f"{SSHPASS} lscpu")
     print(output)
 
     print("Verify live update changes via CHV API")
@@ -354,9 +377,12 @@
     assert vm['status'] == 'running'
 
     print("Access the VM via SSH")
-    computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
-    )
+    computeApi.wait_until_succeeds(f"{SSHPASS} whoami")
+
+    print("virtiofs: Mount the virtiofs device within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG} /media")
+    print("virtiofs: Check if the file in the shared directory exists after reboot")
+    computeApi.succeed(f"{SSHPASS} sudo test -f /media/test")
 
     print("Stop the VM and validate its status")
     status = computeApi.succeed(
@@ -393,9 +419,7 @@
 
 
     print("Access the VM via SSH again")
-    computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
-    )
+    computeApi.wait_until_succeeds(f"{SSHPASS} whoami")
 
     print("Shutdown the VM gracefully")
     status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/shutdown")
