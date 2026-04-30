@@ -25,6 +25,8 @@ use crate::volumes::VolumeManager;
 
 use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
 
+const VSOCK_SOCKET_FILE: &str = "ch.vsock";
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct CloudHypervisorConfig {
     /// Base directory where the run-time data such as PID and socket files of all VMMs are stored.
@@ -202,6 +204,7 @@ impl CloudHypervisor {
     /// Translates an [`VmConfig`] object into a *Cloud Hypervisor VmConfig* JSON string.
     fn vm_create_body_from_config(
         &self,
+        uuid: &Uuid,
         vm_config: &VmConfig,
         volume_paths_and_types: Vec<(PathBuf, &'static str)>,
     ) -> serde_json::Value {
@@ -222,6 +225,15 @@ impl CloudHypervisor {
         for PciDevice { path } in &vm_config.pci_devices {
             pcidevs.push(serde_json::json!({ "path": &path }));
         }
+
+        // Create a vsock socket with a static name in the runtime directory.
+        // Host listening sockets can then also be created in this directory.
+        // We also hard-code the CID 3, as this CID is unimportant for
+        // cloud-hypervisor's firecracker-based socket approach to vsock.
+        let vsock = vm_config.vsock.then_some(serde_json::json!({
+            "socket": &self.vmm_runtime_directory(uuid).join(VSOCK_SOCKET_FILE),
+            "cid": 3
+        }));
 
         json!({
             "cpus": {
@@ -244,6 +256,7 @@ impl CloudHypervisor {
             "console": { "mode": "Off" },
             "serial": { "mode": "Tty" },
             "devices": serde_json::json!(pcidevs),
+            "vsock": vsock,
         })
     }
 
@@ -444,7 +457,7 @@ impl CloudHypervisor {
         ))?;
         let delta = LiveVmUpdateDelta::try_from(old_config, new_config)?;
 
-        let update_instructions = delta.to_vmm_request_parts(&chv_vm_info, &self.volume_manager)?;
+        let update_instructions = delta.to_vmm_request_parts(&chv_vm_info, uuid, self)?;
         let mut socket = self.vmm_connect(uuid)?;
 
         use HypervisorError::*;
@@ -674,7 +687,7 @@ impl Hypervisor for CloudHypervisor {
             let volume_parts =
                 Self::volume_paths_and_types(&self.volume_manager, &vm_config.block_devices)?;
             let vmm_config = self
-                .vm_create_body_from_config(&vm_config, volume_parts)
+                .vm_create_body_from_config(uuid, &vm_config, volume_parts)
                 .to_string();
 
             let resp = simple_api_command(&mut socket, "PUT", "vm.create", Some(&vmm_config))?;
@@ -837,6 +850,8 @@ struct LiveVmUpdateDelta {
     detach_pci_devs: Vec<PciDevice>,
     /// New vCPU and RAM MiB amount. None if it should remain unchanged.
     new_vcpu_and_ram_mib: Option<(u32, u32)>,
+    /// Tristate: If None, unchanged; bool defines new state.
+    new_vsock_state: Option<bool>,
 }
 
 impl LiveVmUpdateDelta {
@@ -882,6 +897,14 @@ impl LiveVmUpdateDelta {
             Some((new.vcpu, new.memory_mb))
         };
 
+        let new_vsock_state = if !(old.vsock) && new.vsock {
+            Some(true)
+        } else if old.vsock && !(new.vsock) {
+            Some(false)
+        } else {
+            None
+        };
+
         Ok(Self {
             detach_net_devs: net_dev_diff.0,
             attach_net_devs: net_dev_diff.1,
@@ -890,6 +913,7 @@ impl LiveVmUpdateDelta {
             detach_pci_devs: pci_dev_diff.0,
             attach_pci_devs: pci_dev_diff.1,
             new_vcpu_and_ram_mib: new_vcpu_and_ram,
+            new_vsock_state,
         })
     }
 
@@ -899,7 +923,8 @@ impl LiveVmUpdateDelta {
     fn to_vmm_request_parts(
         &self,
         chv_vm_info: &chv_api_types::VmInfo,
-        vol_manager: &VolumeManager,
+        uuid: &Uuid,
+        hv: &CloudHypervisor,
     ) -> Result<Vec<(&'static str, Value)>> {
         let mut instructions = vec![];
 
@@ -913,7 +938,8 @@ impl LiveVmUpdateDelta {
         }
 
         // Add instructions for attaching volumes.
-        let add_vols = CloudHypervisor::volume_paths_and_types(vol_manager, &self.attach_volumes)?;
+        let add_vols =
+            CloudHypervisor::volume_paths_and_types(&hv.volume_manager, &self.attach_volumes)?;
         for (vol_path, vol_type) in add_vols {
             let req_body = json!({ "path": vol_path.to_string_lossy(), "readonly": false, "image_type": vol_type });
             instructions.push(("vm.add-disk", req_body));
@@ -961,6 +987,23 @@ impl LiveVmUpdateDelta {
                 "desired_ram": (*ram_mib as u64) * 1024 * 1024 // Convert MiB to Byte.
             });
             instructions.push(("vm.resize", req_body));
+        }
+
+        match self.new_vsock_state {
+            Some(true) => {
+                let req_body = serde_json::json!({
+                    "socket": &hv.vmm_runtime_directory(uuid).join(VSOCK_SOCKET_FILE),
+                    "cid": 3
+                });
+                instructions.push(("vm.add-vsock", req_body));
+            }
+            Some(false) => {
+                instructions.push((
+                    "vm.remove-device",
+                    json!({"id": chv_vm_info.get_vsock_device_id()}),
+                ));
+            }
+            None => {}
         }
 
         Ok(instructions)
@@ -1028,6 +1071,15 @@ mod chv_api_types {
         pub net: Vec<Net>,
         #[serde(default, deserialize_with = "null_to_empty_vec")]
         pub devices: Vec<Device>,
+        #[serde(default)]
+        pub vsock: Option<VsockDevice>,
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct VsockDevice {
+        pub id: String,
+        pub cid: i32,
+        pub socket: String,
     }
 
     /// Reduces `Option<Vec<T>>` to `Vec<T>`.
@@ -1130,6 +1182,7 @@ mod chv_api_types {
                 block_devices: block_devices?,
                 network_devices,
                 pci_devices,
+                vsock: self.config.vsock.is_some(),
                 target_state: TargetVmStatus::Running, // TODO ???
             })
         }
@@ -1160,6 +1213,10 @@ mod chv_api_types {
                 .iter()
                 .find(|dev| dev.path == pci_path)
                 .map(|dev| dev.id.clone())
+        }
+
+        pub fn get_vsock_device_id(&self) -> Option<String> {
+            self.config.vsock.as_ref().map(|dev| dev.id.clone())
         }
     }
 
@@ -1466,6 +1523,7 @@ mod chv_api_types {
                             id: "_device9002".to_string(),
                         },
                     ],
+                    vsock: None,
                 },
                 state: State::Running,
             }
@@ -1516,6 +1574,7 @@ mod chv_api_types {
                         path: PathBuf::from("/beep"),
                     },
                 ],
+                vsock: false,
             };
             assert_eq!(expected, chv_vm_info().to_vm_config().unwrap());
         }
@@ -1545,6 +1604,7 @@ mod test {
             pci_devices: vec![PciDevice {
                 path: PathBuf::from("/sys/bus/pci/devices/0000:03:00.0/"),
             }],
+            vsock: false,
         }
     }
 
@@ -1593,6 +1653,8 @@ mod test {
             .map(|u| (hv.volume_manager.get_volume_file_path(u), "Raw"))
             .collect();
 
+        let uuid = Uuid::new_v4();
+
         let expected_vm_create_body = r#"
         {
             "console": {
@@ -1634,12 +1696,13 @@ mod test {
             },
             "serial": {
                 "mode": "Tty"
-            }
+            },
+            "vsock": null
         }
         "#;
         let mut expected_json: Value = serde_json::from_str(expected_vm_create_body).unwrap();
         assert_eq!(
-            hv.vm_create_body_from_config(&config, disk_paths.clone()),
+            hv.vm_create_body_from_config(&uuid, &config, disk_paths.clone()),
             expected_json
         );
 
@@ -1651,7 +1714,14 @@ mod test {
         })];
         expected_json["net"][0]["mac"] = "50:52:54:43:4c:30".into();
         assert_eq!(
-            hv.vm_create_body_from_config(&config, disk_paths.clone()),
+            hv.vm_create_body_from_config(&uuid, &config, disk_paths.clone()),
+            expected_json
+        );
+        config.vsock = true;
+        let path = hv.vmm_runtime_directory(&uuid).join(VSOCK_SOCKET_FILE);
+        expected_json["vsock"] = json!({"cid": 3, "socket": path.to_string_lossy()});
+        assert_eq!(
+            hv.vm_create_body_from_config(&uuid, &config, disk_paths.clone()),
             expected_json
         );
     }
@@ -1691,6 +1761,7 @@ mod test {
                     path: "/foo/baz".into(),
                 },
             ],
+            vsock: false,
         };
 
         let diff = LiveVmUpdateDelta::try_from(&old_config, &vm_config()).unwrap();
@@ -1714,6 +1785,7 @@ mod test {
                 path: "/sys/bus/pci/devices/0000:03:00.0/".into(),
             }],
             new_vcpu_and_ram_mib: Some((1, 4096)),
+            new_vsock_state: None,
         };
         assert_eq!(expected, diff);
 
@@ -1735,6 +1807,13 @@ mod test {
     #[test]
     fn test_vm_config_diff_to_chv_api_instructions() {
         let (vol_manager, _) = volumes::test::temp_vol_manager_with_dummy_vols();
+        let hv_config = CloudHypervisorConfig {
+            kernel_firmware: "./hypervisor-fw".into(),
+            ..Default::default()
+        };
+
+        let hv = CloudHypervisor::new(&hv_config, vol_manager);
+
         let empty_chv_info = chv_api_types::VmInfo {
             config: chv_api_types::Config {
                 cpus: chv_api_types::Cpus {
@@ -1745,9 +1824,12 @@ mod test {
                 disks: vec![],
                 net: vec![],
                 devices: vec![],
+                vsock: None,
             },
             state: chv_api_types::State::Running,
         };
+
+        let uuid = Uuid::new_v4();
 
         // Test adding network devices.
         // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L302.
@@ -1767,7 +1849,7 @@ mod test {
             ..Default::default()
         };
         let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
             .unwrap();
         let expected_instr = vec![
             ("vm.add-net", json!({ "tap": "tapvm01" })),
@@ -1788,20 +1870,20 @@ mod test {
             ..Default::default()
         };
         let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
             .unwrap();
         let expected_instr = vec![
             (
                 "vm.add-disk",
-                json!({ "path": vol_manager.get_volume_file_path(&uuid5), "readonly": false, "image_type": "Raw" }),
+                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid5), "readonly": false, "image_type": "Raw" }),
             ),
             (
                 "vm.add-disk",
-                json!({ "path": vol_manager.get_volume_file_path(&uuid7), "readonly": false, "image_type": "Qcow2" }),
+                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid7), "readonly": false, "image_type": "Qcow2" }),
             ),
             (
                 "vm.add-disk",
-                json!({ "path": vol_manager.get_volume_file_path(&uuid8), "readonly": false, "image_type": "Vhdx" }),
+                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid8), "readonly": false, "image_type": "Vhdx" }),
             ),
         ];
         assert_eq!(instr, expected_instr);
@@ -1821,7 +1903,7 @@ mod test {
             ..Default::default()
         };
         let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
             .unwrap();
         let expected_instr = vec![
             ("vm.add-device", json!({ "path": "/blubb"})),
@@ -1836,7 +1918,7 @@ mod test {
             ..Default::default()
         };
         let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &vol_manager)
+            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
             .unwrap();
         let expected_instr = vec![(
             "vm.resize",
@@ -1857,7 +1939,7 @@ mod test {
         };
 
         let instr = diff
-            .to_vmm_request_parts(&chv_api_types::test::chv_vm_info(), &vol_manager)
+            .to_vmm_request_parts(&chv_api_types::test::chv_vm_info(), &uuid, &hv)
             .unwrap();
         let expected_instr = vec![
             ("vm.remove-device", json!({ "id": "_net33" })),
@@ -1868,6 +1950,24 @@ mod test {
         ];
         assert_eq!(instr, expected_instr);
 
-        volumes::test::clean_up_temp_vol_files(vol_manager);
+        let diff = LiveVmUpdateDelta {
+            new_vsock_state: Some(true),
+            ..Default::default()
+        };
+
+        let instr = diff
+            .to_vmm_request_parts(&chv_api_types::test::chv_vm_info(), &uuid, &hv)
+            .unwrap();
+
+        let path = hv.vmm_runtime_directory(&uuid).join(VSOCK_SOCKET_FILE);
+
+        let expected_instr = vec![(
+            "vm.add-vsock",
+            json!({"cid": 3, "socket": path.to_string_lossy()}),
+        )];
+
+        assert_eq!(instr, expected_instr);
+
+        volumes::test::clean_up_temp_vol_files(hv.volume_manager);
     }
 }
