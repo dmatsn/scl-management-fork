@@ -18,7 +18,8 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 use crate::dto::{
-    ImageType, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Vm, VmConfig, VmStatus,
+    BootVariant, DirectKernelBootOptions, ImageType, NetworkDevice, PciDevice, TapNetDevice,
+    TargetVmStatus, Vm, VmConfig, VmStatus,
 };
 use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
@@ -68,7 +69,7 @@ pub struct CloudHypervisor {
     /// Base directory where persistent data of all VMMs are stored.
     data_dir: PathBuf,
     // Path of the Cloud Hypervisor kernel firmware file.
-    kernel_firmware: PathBuf,
+    default_payload: DirectKernelBootOptions,
 
     /// Used to reserve and free volumes.
     volume_manager: VolumeManager,
@@ -100,11 +101,17 @@ impl CloudHypervisor {
             write_locks: HashMap::new(),
         }));
 
+        let default_payload = DirectKernelBootOptions {
+            kernel: chv_config.kernel_firmware.clone(),
+            cmdline: Some("console=ttyS0".into()),
+            initramfs: None,
+        };
+
         Self {
             runtime_dir: chv_config.runtime_dir.clone(),
             log_dir: chv_config.log_dir.clone(),
             data_dir: chv_config.data_dir.clone(),
-            kernel_firmware: chv_config.kernel_firmware.clone(),
+            default_payload,
             volume_manager,
             vm_resource_tracker,
             auto_rollback: chv_config.auto_rollback,
@@ -235,6 +242,11 @@ impl CloudHypervisor {
             "cid": 3
         }));
 
+        let payload = match &vm_config.boot_variant {
+            BootVariant::DirectKernelBoot(payload) => json!(payload),
+            BootVariant::CloudImage => json!(self.default_payload),
+        };
+
         json!({
             "cpus": {
                 "boot_vcpus": vm_config.vcpu,
@@ -245,10 +257,7 @@ impl CloudHypervisor {
                 // MiB -> Byte
                 "size": (vm_config.memory_mb as u64) * 1048576,
             },
-            "payload": {
-                "kernel": &self.kernel_firmware,
-                "cmdline": "console=ttyS0",
-            },
+            "payload": payload,
             "disks": serde_json::json!(disks),
             // See local_l2_net_ctrl for IP range definitions
             "net": serde_json::json!(netdevs),
@@ -500,7 +509,7 @@ impl CloudHypervisor {
                         ))?;
                         Box::pin(self.vm_live_update(
                             uuid,
-                            &chv_vm_info.to_vm_config()?,
+                            &chv_vm_info.to_vm_config(&old_config.boot_variant)?,
                             old_config,
                             true,
                         ))
@@ -585,6 +594,25 @@ impl CloudHypervisor {
                     "PCI devices {} does not exist",
                     path.to_string_lossy()
                 )));
+            }
+        }
+
+        // exists() and try_exists() are equivalent for our use-case here;
+        // we don't really want to know if a file exists, we want to know if our process can access it.
+        if let BootVariant::DirectKernelBoot(payload) = &vm_config.boot_variant {
+            if !payload.kernel.exists() {
+                return Err(BadInputs(format!(
+                    "Path to kernel {} does not exist",
+                    payload.kernel.to_string_lossy()
+                )));
+            }
+            if let Some(path) = &payload.initramfs {
+                if !path.exists() {
+                    return Err(BadInputs(format!(
+                        "Path to initramfs {} does not exist",
+                        path.to_string_lossy()
+                    )));
+                }
             }
         }
 
@@ -877,6 +905,10 @@ impl LiveVmUpdateDelta {
             ));
         }
 
+        if new.boot_variant != old.boot_variant {
+            return Err(BadInputs("Can't change payload during updates".to_string()));
+        }
+
         if new.vcpu > old.vcpu || new.memory_mb > old.memory_mb {
             return Err(BadInputs("Can't hot-plug more vCPU cores or RAM that initially configured. Please stop the VM and try again.".to_string()));
         }
@@ -1040,7 +1072,8 @@ impl LiveVmUpdateDelta {
 mod chv_api_types {
     use super::Result;
     use crate::dto::{
-        MacAddress, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, VmConfig, VmStatus,
+        BootVariant, MacAddress, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, VmConfig,
+        VmStatus,
     };
     use crate::hypervisors::HypervisorError;
     use serde::Deserialize;
@@ -1136,7 +1169,7 @@ mod chv_api_types {
         /// Only intended for detecting configuration drifts!
         ///
         /// Note: `target_state` value is arbitrary and should be ignored.
-        pub fn to_vm_config(&self) -> Result<VmConfig> {
+        pub fn to_vm_config(&self, with_boot_variant: &BootVariant) -> Result<VmConfig> {
             // Retrieve volume UUIDs from full disk paths.
             let block_devices: Result<Vec<Uuid>> = self
                 .config
@@ -1181,6 +1214,7 @@ mod chv_api_types {
                 memory_mb: (self.config.memory.size / (1024 * 1024)) as u32,
                 block_devices: block_devices?,
                 network_devices,
+                boot_variant: with_boot_variant.clone(),
                 pci_devices,
                 vsock: self.config.vsock.is_some(),
                 target_state: TargetVmStatus::Running, // TODO ???
@@ -1575,8 +1609,14 @@ mod chv_api_types {
                     },
                 ],
                 vsock: false,
+                boot_variant: BootVariant::CloudImage,
             };
-            assert_eq!(expected, chv_vm_info().to_vm_config().unwrap());
+            assert_eq!(
+                expected,
+                chv_vm_info()
+                    .to_vm_config(&BootVariant::CloudImage)
+                    .unwrap()
+            );
         }
     }
 }
@@ -1605,6 +1645,7 @@ mod test {
                 path: PathBuf::from("/sys/bus/pci/devices/0000:03:00.0/"),
             }],
             vsock: false,
+            ..Default::default()
         }
     }
 
@@ -1692,7 +1733,8 @@ mod test {
             ],
             "payload": {
                 "cmdline": "console=ttyS0",
-                "kernel": "./hypervisor-fw"
+                "kernel": "./hypervisor-fw",
+                "initramfs": null
             },
             "serial": {
                 "mode": "Tty"
@@ -1762,6 +1804,7 @@ mod test {
                 },
             ],
             vsock: false,
+            ..Default::default()
         };
 
         let diff = LiveVmUpdateDelta::try_from(&old_config, &vm_config()).unwrap();

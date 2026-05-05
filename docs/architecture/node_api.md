@@ -92,7 +92,7 @@ the VM will be started in the specified namespace.
 #### Updating VMs
 
 The compute API supports updates of VMs via the respective `PUT` endpoint. Update
-method and limitation depend on whether the VM is currently running or stopped: 
+method and limitation depend on whether the VM is currently running or stopped:
 
 | Current VM State | Updated VM State   | Update Method |
 |------------------|--------------------|---------------|
@@ -109,6 +109,7 @@ amount beyond the initial configuration.
 
 - vCPU amount cannot be increased,
 - RAM amount cannot be increased,
-- `vcpu_kvm_hyperv` flag cannot be changed.
+- `vcpu_kvm_hyperv` flag cannot be changed
+- `kernel`, `cmdline` and `initramfs` cannot be changed.
 
 Anything else should work provided that the guest OS supports it.
