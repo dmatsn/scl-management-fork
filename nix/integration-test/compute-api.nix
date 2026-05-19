@@ -102,8 +102,10 @@
       }
     }
 
-    VM_VIRTIOFS_TAG = "test123"
-    VM_VIRTIOFS_CONFIG = [ { "host_path": VMM_VIRTIOFS_DIR, "tag": VM_VIRTIOFS_TAG } ]
+    VM_VIRTIOFS_TAG_1 = "test123"
+    VM_VIRTIOFS_CONFIG_1 = [ { "host_path": VMM_VIRTIOFS_DIR, "tag": VM_VIRTIOFS_TAG_1 } ]
+    VM_VIRTIOFS_TAG_3 = "test321"
+    VM_VIRTIOFS_CONFIG_3 = [ { "host_path": VMM_VIRTIOFS_DIR, "readonly": True, "tag": VM_VIRTIOFS_TAG_3, "queue_size": 2048 } ]
 
     VM_CONFIG = {
       "boot_variant": "cloud_image",
@@ -116,7 +118,7 @@
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "loltap" } } ],
       "vsock": True,
-      "virtiofs": VM_VIRTIOFS_CONFIG,
+      "virtiofs": VM_VIRTIOFS_CONFIG_1,
       "target_state": "running"
     }
 
@@ -142,7 +144,7 @@
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "footap" } } ],
       "vsock": False,
-      "virtiofs": VM_VIRTIOFS_CONFIG,
+      "virtiofs": VM_VIRTIOFS_CONFIG_3,
       "target_state": "running"
     }
 
@@ -315,7 +317,7 @@
     print("Check if the vm services are running")
     systemd_id = VM_UUID.replace("-", "")
     computeApi.succeed(f'systemctl is-active --quiet cloudhypervisor-{systemd_id}')
-    computeApi.succeed(f'systemctl is-active --quiet virtiofs-{systemd_id}-{VM_VIRTIOFS_TAG}')
+    computeApi.succeed(f'systemctl is-active --quiet virtiofs-{systemd_id}-{VM_VIRTIOFS_TAG_1}')
 
     print("Try to ping the VM")
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
@@ -329,7 +331,7 @@
     print("virtiofs: Verify that the shared directory has been created on the host")
     computeApi.succeed(f"test -d {VMM_VIRTIOFS_DIR}")
     print("virtiofs: Mount the virtiofs device within the VM")
-    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG} /media")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG_1} /media")
     print("virtiofs: Create a file from within the VM")
     computeApi.succeed(f"{SSHPASS} sudo touch /media/test")
     print("virtiofs: Check whether the file now also exists on the host")
@@ -354,6 +356,8 @@
     assert "footap" in vm_info, "Tap interface footap should be attached after live update"
     assert EMPTY_VOLUME_1_UUID not in vm_info, f"{EMPTY_VOLUME_1_UUID} should be detached after live update"
     assert EMPTY_VOLUME_2_UUID in vm_info, f"{EMPTY_VOLUME_2_UUID} should be attached after live update"
+    assert vm_info_json["config"]["fs"][0]["tag"] == VM_VIRTIOFS_CONFIG_3[0]["tag"], "Wrong virtiofs tag after live update"
+    assert vm_info_json["config"]["fs"][0]["queue_size"] == VM_VIRTIOFS_CONFIG_3[0]["queue_size"], "Wrong virtiofs queue_size after live update"
 
     print("Verify that vsock is now disabled")
     assert vm_info_json["config"]["vsock"] is None
@@ -380,9 +384,11 @@
     computeApi.wait_until_succeeds(f"{SSHPASS} whoami")
 
     print("virtiofs: Mount the virtiofs device within the VM")
-    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG} /media")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG_3} /media")
     print("virtiofs: Check if the file in the shared directory exists after reboot")
     computeApi.succeed(f"{SSHPASS} sudo test -f /media/test")
+    print("virtiofs: Fail to create a file from within the VM")
+    computeApi.fail(f"{SSHPASS} sudo touch /media/fail")
 
     print("Stop the VM and validate its status")
     status = computeApi.succeed(

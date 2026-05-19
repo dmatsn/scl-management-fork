@@ -110,6 +110,7 @@ amount beyond the initial configuration.
 - vCPU amount cannot be increased,
 - RAM amount cannot be increased,
 - `vcpu_kvm_hyperv` flag cannot be changed
-- `kernel`, `cmdline` and `initramfs` cannot be changed.
+- `kernel`, `cmdline` and `initramfs` cannot be changed
+- `virtiofs` devices can only be added or removed, it is not possible to modify an existing device in place.
 
 Anything else should work provided that the guest OS supports it.
