@@ -24,8 +24,12 @@ use crate::dto::{
 use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
 
-use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
+use super::{
+    systemctl_is_active, systemctl_stop, systemctl_stop_if_active, Hypervisor, HypervisorError,
+    Result,
+};
 
+const CHV_SOCKET_FILE: &str = "chv.sock";
 const VSOCK_SOCKET_FILE: &str = "ch.vsock";
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -119,6 +123,20 @@ impl CloudHypervisor {
         }
     }
 
+    /// Returns the name of the systemd unit for the cloud-hypervisor service.
+    /// To ensure the uniqueness of the unit name, the UUID VM is included in the name.
+    fn vmm_unit_name(uuid: &Uuid) -> String {
+        format!("cloudhypervisor-{}", uuid.to_string().replace("-", ""))
+    }
+
+    /// Returns the name of the systemd slice in which all services associated with the VM are
+    /// running.
+    /// To ensure the uniqueness of the slice, the UUID of the VM'is included in the name. However,
+    /// all hyphens (`-`) are removed, as these serve as implicit delimiters of systemd slices.
+    fn vmm_slice_name(uuid: &Uuid) -> String {
+        format!("vms-{}", uuid.to_string().replace("-", ""))
+    }
+
     /// Returns the directory path where the UNIX socket to the VM is located.
     fn vmm_runtime_directory(&self, uuid: &Uuid) -> PathBuf {
         PathBuf::from(&self.runtime_dir).join(uuid.to_string())
@@ -129,44 +147,6 @@ impl CloudHypervisor {
         PathBuf::from(&self.data_dir).join(uuid.to_string())
     }
 
-    /// Returns the [`PathBuf`] of the VMM socket file.
-    ///
-    /// It is assumed that there is exactly one socket file in the corresponding directory. If
-    /// there are several, the first one is returned.
-    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<Option<PathBuf>> {
-        let dir = self.vmm_runtime_directory(uuid);
-        if dir.exists() {
-            for entry in
-                (fs::read_dir(dir).map_err(|e| HypervisorError::Io(e.to_string()))?).flatten()
-            {
-                if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
-                    return Ok(Some(entry.path()));
-                }
-            }
-        }
-
-        // Directory does not exist or is empty.
-        Ok(None)
-    }
-
-    /// Returns the process identifier of the VMM process.
-    fn vmm_pid(&self, uuid: &Uuid) -> Result<Option<i32>> {
-        self.vmm_socket_path(uuid)?
-            .map(|path| {
-                path.file_stem()
-                    .ok_or_else(|| HypervisorError::Io("Invalid PID file name.".to_string()))?
-                    .to_string_lossy()
-                    .parse::<i32>()
-                    .map_err(|e| {
-                        HypervisorError::Parsing(format!(
-                            "Failed to parse PID string into i32: {}",
-                            e
-                        ))
-                    })
-            })
-            .transpose()
-    }
-
     /// Returns the directory path where the logs for a VM are located.
     fn vmm_log_directory(&self, uuid: &Uuid) -> PathBuf {
         PathBuf::from(&self.log_dir).join(uuid.to_string())
@@ -174,9 +154,7 @@ impl CloudHypervisor {
 
     /// Try to connect to the UNIX socket of the VM and return a [`UnixStream`].
     fn vmm_connect(&self, uuid: &Uuid) -> Result<UnixStream> {
-        let path = self
-            .vmm_socket_path(uuid)?
-            .ok_or(HypervisorError::Io("Socket file does not exist".into()))?;
+        let path = self.vmm_runtime_directory(uuid).join(CHV_SOCKET_FILE);
         UnixStream::connect(path)
             .map_err(|e| HypervisorError::Io(format!("Failed to connect to socket: {}.", e)))
     }
@@ -307,29 +285,27 @@ impl CloudHypervisor {
 
     /// Start Cloud Hypervisor VMM process.
     fn vmm_start(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
-        let socket_dir = &self.vmm_runtime_directory(uuid);
-        let log_dir = &self.vmm_log_directory(uuid);
-
         // Check if the VMM is already up and running.
-        if let Ok(mut socket) = self.vmm_connect(uuid) {
-            if self.vmm_ping(&mut socket).is_ok() {
-                warn!("Hypervisor is already running!");
-                return Ok(());
+        let unit_name = Self::vmm_unit_name(uuid);
+        if systemctl_is_active(&unit_name)? {
+            if let Ok(mut socket) = self.vmm_connect(uuid) {
+                if self.vmm_ping(&mut socket).is_ok() {
+                    warn!("Hypervisor is already running!");
+                    return Ok(());
+                }
             }
+            // Stop the service; it is active, but the VMM is unreachable.
+            systemctl_stop(&unit_name)?;
         }
 
+        let run_dir = self.vmm_runtime_directory(uuid);
         // Remove the socket from previous runs.
-        let _ = fs::remove_dir_all(socket_dir);
-
+        let _ = fs::remove_dir_all(&run_dir);
         // Create the directory for the socket file.
-        fs::create_dir_all(socket_dir).map_err(|e| {
-            HypervisorError::Io(format!("Failed to create socket directory: {}", e))
+        fs::create_dir_all(&run_dir).map_err(|e| {
+            HypervisorError::Io(format!("Failed to create runtime directory: {}", e))
         })?;
 
-        let socket_dir_str = socket_dir.to_string_lossy();
-        let log_dir_str = log_dir.to_string_lossy();
-
-        let hv_socket_path = format!("{}/hv.socket", &socket_dir_str);
         // Determine netns if a TapNetDevice is specified.
         let netns = vm_config
             .network_devices
@@ -338,14 +314,11 @@ impl CloudHypervisor {
             .find_map(|dev| match dev {
                 NetworkDevice::Tap(tap) => tap.netns,
             });
-        let mut child = spawn_detached_process(
-            "cloud-hypervisor",
-            &["-v", "--api-socket", &hv_socket_path],
-            netns.as_deref(),
-            &log_dir_str,
-        )?;
+
+        self.systemd_run_cloud_hypervisor(uuid, netns.as_deref())?;
 
         // Wait a few seconds till the Cloud Hypervisor is ready.
+        let hv_socket_path = run_dir.join(CHV_SOCKET_FILE);
         let retry_limit = 3;
         let mut retry_cnt = retry_limit;
         while retry_cnt > 0 {
@@ -362,20 +335,8 @@ impl CloudHypervisor {
         // If no connection could be established after N attempts, the local state is cleaned up
         // and an error is returned.
         if retry_cnt <= 0 {
-            let _ = child.kill().log_err();
-            let _ = fs::remove_dir_all(socket_dir).log_err();
+            let _ = fs::remove_dir_all(run_dir).log_err();
             return Err(HypervisorError::Io("Failed to connect.".to_string()));
-        }
-
-        // Rename socket file to encode PID of the HV process.
-        let pid_socket_path = format!("{}/{}.sock", &socket_dir_str, child.id());
-        if let Err(e) = fs::rename(hv_socket_path, pid_socket_path) {
-            let _ = child.kill().log_err();
-            let _ = fs::remove_dir_all(socket_dir).log_err();
-            return Err(HypervisorError::Io(format!(
-                "Failed to rename socket file: {}",
-                e
-            )));
         }
 
         info!("Cloud Hypervisor started.");
@@ -385,23 +346,22 @@ impl CloudHypervisor {
     /// Stop the Cloud Hypervisor process.
     async fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
         let socket_dir = &self.vmm_runtime_directory(uuid);
-        if let Some(pid) = self.vmm_pid(uuid)? {
-            match self.vmm_connect(uuid) {
-                // Connection established. Send shutdown request
-                Ok(mut socket) => {
-                    let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
-                    info!("PUT: vmm.shutdown() => {:?}", resp);
-                    // If the VMM returns a error kill the process by sending a signal
-                    if resp.log_err().is_err() {
-                        let _ = kill_with_timeout(pid, 1).log_err();
-                    }
+
+        match self.vmm_connect(uuid) {
+            // Connection established. Send shutdown request
+            Ok(mut socket) => {
+                let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
+                info!("PUT: vmm.shutdown() => {:?}", resp);
+                // If the VMM returns a error stop the process with systemctl.
+                if resp.log_err().is_err() {
+                    systemctl_stop_if_active(&Self::vmm_unit_name(uuid))?;
                 }
-                // Failed to connect to the VMM. Kill the process by sending a signal
-                Err(e) => {
-                    error!("Failed to connect to the Hypervisor: {}", e);
-                    // Log error but do not return, so that in any case the directory is deleted.
-                    let _ = kill_with_timeout(pid, 1).log_err();
-                }
+            }
+            // Failed to connect to the VMM. Stop the VM with systemctl.
+            Err(e) => {
+                error!("Failed to connect to the Hypervisor: {}", e);
+                // Log error but do not return, so that in any case the directory is deleted.
+                let _ = systemctl_stop_if_active(&Self::vmm_unit_name(uuid)).log_err();
             }
         }
 
@@ -648,6 +608,58 @@ impl CloudHypervisor {
             Err(_) => Ok(None),
         }
     }
+
+    /// Runs the cloud-hypervisor using `systemd-run` to create a transient service managed by
+    /// systemd inside the computeapi slice.
+    fn systemd_run_cloud_hypervisor(&self, uuid: &Uuid, netns: Option<&str>) -> Result<()> {
+        use std::fs;
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        if systemctl_is_active(&Self::vmm_unit_name(uuid))? {
+            return Ok(());
+        }
+
+        let unit_name = Self::vmm_unit_name(uuid);
+        let log_dir = self.vmm_log_directory(uuid).to_string_lossy().into_owned();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_else(|e| e.duration())
+            .as_millis();
+
+        fs::create_dir_all(self.vmm_log_directory(uuid))
+            .map_err(|e| HypervisorError::Io(format!("Failed to create log directory: {}", e)))?;
+
+        let mut systemd_run = Command::new("systemd-run");
+        systemd_run.args([
+            "--slice-inherit",
+            &format!("--slice={}", Self::vmm_slice_name(uuid)),
+            &format!("--unit={unit_name}"),
+            &format!("--property=StandardOutput=append:{log_dir}/{unit_name}_{now}_stdout.log"),
+            &format!("--property=StandardError=append:{log_dir}/{unit_name}_{now}_stderr.log"),
+        ]);
+        if let Some(netns) = netns {
+            systemd_run.arg(format!(
+                "--property=NetworkNamespacePath=/var/run/netns/{netns}",
+            ));
+        }
+
+        systemd_run.args([
+            "cloud-hypervisor",
+            "-v",
+            "--api-socket",
+            &self
+                .vmm_runtime_directory(uuid)
+                .join(CHV_SOCKET_FILE)
+                .to_string_lossy(),
+        ]);
+
+        systemd_run
+            .spawn()
+            .map_err(|e| HypervisorError::Io(format!("Failed to start system service: {}", e)))?;
+
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -723,7 +735,7 @@ impl Hypervisor for CloudHypervisor {
         }
 
         // Start the VM.
-        let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None)?;
+        let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None).log_err()?;
         info!("PUT: vm.boot() => {:?}", resp);
         Ok(())
     }

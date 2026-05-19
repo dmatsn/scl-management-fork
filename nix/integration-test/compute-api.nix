@@ -150,11 +150,11 @@
         computeApi.succeed("ping -c 1 192.168.10.1")
 
     # Returns the full path of the CHV socket file of the main VM we use for testing.
-    def socket_file():
-        pid_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/*.sock").split()
-        assert len(pid_files) == 1
-        return pid_files[0]
-    
+    def chv_socket_file():
+        sock_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/chv.sock").split()
+        assert len(sock_files) == 1
+        return sock_files[0]
+
     def vsock_file():
         vsock_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/ch.vsock").split()
         assert len(vsock_files) == 1
@@ -162,7 +162,7 @@
 
     # Similar to CURL_BODY but using the unix domain socket file of the CHV of the main VM we use for testing.
     def curl_chv_body():
-        return f"{CURL_BODY} --unix-socket {socket_file()}"
+        return f"{CURL_BODY} --unix-socket {chv_socket_file()}"
 
     computeApi.start(allow_reboot = True)
 
@@ -289,7 +289,7 @@
     assert status == '200'
 
     print("Check if the PID/Socket file exists")
-    pid_file = socket_file()
+    pid_file = chv_socket_file()
 
     print("Check if the vsock socket exists")
     vsock_file = vsock_file()
@@ -299,8 +299,7 @@
     print(output)
 
     print("Check if the particle_vmm process is running")
-    pid = pid_file.split('/')[-1].split('.')[0]
-    computeApi.succeed(f"kill -0 {pid}")
+    computeApi.succeed(f'systemctl is-active --quiet cloudhypervisor-{VM_UUID.replace("-", "")}')
 
     print("Try to ping the VM")
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
@@ -426,7 +425,7 @@
     # Disabled because it doesn't work for the cloud hypervisor process, even when it terminates it
     # is listed as <defunct>. I don't know why, we use the same functions for creating and deleting
     # the process as for particle_vmm
-    #computeApi.fail(f"kill -0 {pid}")
+    computeApi.fail(f'systemctl is-active cloudhypervisor-{VM_UUID.replace("-", "")}')
 
     print("Check if all VM releated files and directories are removed")
     computeApi.fail(f"ls {VMM_LOG_DIR}")
