@@ -73,7 +73,8 @@ In most cases, the answer will be a combination.
 
 ### Commits
 
-- Before committing anything, create a new branch from the current main branch. Format branch names like this: `<issue ID>-this-is-a-short-description`, whereas `issue ID` is the number of the Issue. If there is no Issue, go back to Stage 1.
+- Contributors with [Developer](https://docs.gitlab.com/user/permissions/) permissions can directly create new branches in the project. Format branch names like this: `<issue ID>-this-is-a-short-description`, whereas `issue ID` is the number of the Issue. If there is no Issue, go back to Stage 1.
+- External contributors are invited to fork the project into their own namespace. Note that the CI tests must be run on dedicated infrastructure – SCL maintainers will trigger them for you when reviewing the merge request.
 - Keep feature branches atomic if possible (one branch and Merge Request per feature / issue)
 - In general, commits should be atomic (change one thing, but all of it). Git's `blame`, `log`, `revert`, and `bisect` are powerful tools and you should make it as easy as possible to use them with your commits even in the far future.
     * A commit should transform the code from one good state (CI passes) to another good state, just like DB transactions: If we later identify a problem with the software, it would be perfect if we can revert a single commit to roll a change back to a previous good state.
