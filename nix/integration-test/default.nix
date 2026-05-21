@@ -23,6 +23,7 @@ in
 
 {
   compute-api = runTest ./compute-api.nix;
+  compute-api-direct = runTest ./compute-api-direct.nix;
 
   im-api-filter = runTest ./im-api-filter.nix;
 

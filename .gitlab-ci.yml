@@ -74,6 +74,12 @@ test:nix:computeApi:
   script:
     - nix-build -A checks.integrationTests.compute-api
 
+test:nix:computeApiDirect:
+  stage: test
+  extends: .default:nix
+  script:
+    - nix-build -A checks.integrationTests.compute-api-direct
+
 test:nix:sclApiCrl:
   stage: test
   extends: .default:nix

@@ -100,6 +100,7 @@
     }
 
     VM_CONFIG = {
+      "boot_variant": "cloud_image",
       "vcpu": 2,
       "memory_mb": 1024,
       "block_devices": [
@@ -113,6 +114,7 @@
     }
 
     VM_CONFIG_2 = {
+      "boot_variant": "cloud_image",
       "vcpu": 1,
       "memory_mb": 1024,
       "block_devices": [
@@ -123,6 +125,7 @@
     }
 
     VM_CONFIG_3 = {
+      "boot_variant": "cloud_image",
       "vcpu": 1,
       "memory_mb": 1000,
       "block_devices": [

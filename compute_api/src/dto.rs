@@ -34,6 +34,8 @@ pub enum VmStatus {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub struct VmConfig {
+    #[serde(default)]
+    pub boot_variant: BootVariant,
     pub vcpu: u32,
     #[serde(default)]
     pub vcpu_kvm_hyperv: bool,
@@ -50,6 +52,31 @@ pub struct VmConfig {
     /// If enabled, create VSock sockets in the VM's runtime directory.
     #[serde(default)]
     pub vsock: bool,
+}
+
+/// Represents the boot configuration of a VM in the ComputeAPI.
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BootVariant {
+    #[default]
+    /// Boot from the first volume with a bootable EFI partition.
+    CloudImage,
+    /// Directly boot a kernel, with kernel cmdline and initramfs.
+    DirectKernelBoot(DirectKernelBootOptions),
+}
+
+/// Represents the boot options for direct kernel boot.
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct DirectKernelBootOptions {
+    /// A filesystem path to the kernel to boot.
+    pub kernel: PathBuf,
+    /// A kernel commandline configuration.
+    pub cmdline: Option<String>,
+    /// A filesystem path to an initramfs to boot with the kernel.
+    pub initramfs: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
