@@ -37,7 +37,8 @@ gain a deeper insight into each component:
 | VM scheduler                     | `scl-scheduler-ctrl`           |
 | VM controller                    | `scl-vm-ctrl`                  |
 | Volume controller                | `scl-local-vol-ctrl.apiHost`   |
-
+| Compute API                      | `computeapi.slice`             |
+  
 Useful questions are:
 
 - Is the service running?
