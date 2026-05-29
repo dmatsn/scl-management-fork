@@ -65,15 +65,18 @@ in
       };
 
       serviceConfig.Restart = "always";
+      serviceConfig.Slice = "computeapi.slice";
+
       unitConfig.StartLimitIntervalSec = "10";
       unitConfig.StartLimitBurst = "20";
+
       script = "exec ${pkgs.scl.compute-api}/bin/compute-api";
-      path = [
-        pkgs.cloud-utils
-        "${pkgs.coreutils}/bin/kill"
-        pkgs.iproute2
-        pkgs.qemu-utils
-        pkgs.cloud-hypervisor
+      path = with pkgs; [
+        cloud-hypervisor
+        cloud-utils
+        iproute2
+        qemu-utils
+        virtiofsd
       ];
     };
   };

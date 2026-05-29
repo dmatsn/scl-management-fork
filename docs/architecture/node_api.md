@@ -71,6 +71,28 @@ The Compute API is a service that allows users to manage volumes and virtual mac
 on the host where the service is running. It uses the [cloud-hypervisor](https://www.cloudhypervisor.org/)
 as a virtual machine monitor.
 
+The Compute API service itself (`compute-api.service`) and all associated services it launches are grouped together in the systemd slice called `computeapi.slice`.
+Further grouping is achieved through another sub-slice, `computeapi-vms.slice`, where all VMs are running. Within this slice, an additional sub-slice is created for each VM object, identified by its UUID (w/o dashes).
+All other services associated with the VM, such as the `cloud-hypervisor` and `virtiofsd` processes, are grouped within these sub-slices.
+
+```
+/
+└─computeapi.slice
+ ├─compute-api.service
+ │ └─816 /bin/compute-api
+ └─computeapi-vms.slice
+   ├─computeapi-vms-00000000000000000000000000000000.slice
+   │ ├─cloudhypervisor-00000000000000000000000000000000.service
+   │ │ └─1082 /bin/cloud-hypervisor
+   │ └─virtiofs-00000000000000000000000000000000-test123.service
+   │   └─1083 /bin/virtiofsd
+   └─computeapi-vms-11111111111111111111111111111111.slice
+     ├─cloudhypervisor-11111111111111111111111111111111.service
+     │ └─1092 /bin/cloud-hypervisor
+     └─virtiofs-11111111111111111111111111111111-tag312.service
+       └─1093 /bin/virtiofsd
+```
+
 Volumes and VMs are identified via user-specified `UUID`s. In order to create a VM,
 one must also specify the amount of vCPU and RAM the VM gets assigned. In addition,
 block storage devices (volume `UUID`s) and network devices (currently limited to tap devices)
@@ -110,6 +132,7 @@ amount beyond the initial configuration.
 - vCPU amount cannot be increased,
 - RAM amount cannot be increased,
 - `vcpu_kvm_hyperv` flag cannot be changed
-- `kernel`, `cmdline` and `initramfs` cannot be changed.
+- `kernel`, `cmdline` and `initramfs` cannot be changed
+- `virtiofs` devices can only be added or removed, it is not possible to modify an existing device in place.
 
 Anything else should work provided that the guest OS supports it.

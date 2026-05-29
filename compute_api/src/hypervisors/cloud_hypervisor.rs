@@ -19,13 +19,17 @@ use uuid::Uuid;
 
 use crate::dto::{
     BootVariant, DirectKernelBootOptions, ImageType, NetworkDevice, PciDevice, TapNetDevice,
-    TargetVmStatus, Vm, VmConfig, VmStatus,
+    TargetVmStatus, Virtiofs, Vm, VmConfig, VmStatus,
 };
 use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
 
-use super::{kill_with_timeout, spawn_detached_process, Hypervisor, HypervisorError, Result};
+use super::{
+    systemctl_is_active, systemctl_stop, systemctl_stop_if_active, Hypervisor, HypervisorError,
+    Result,
+};
 
+const CHV_SOCKET_FILE: &str = "chv.sock";
 const VSOCK_SOCKET_FILE: &str = "ch.vsock";
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -119,6 +123,20 @@ impl CloudHypervisor {
         }
     }
 
+    /// Returns the name of the systemd unit for the cloud-hypervisor service.
+    /// To ensure the uniqueness of the unit name, the UUID VM is included in the name.
+    fn vmm_unit_name(uuid: &Uuid) -> String {
+        format!("cloudhypervisor-{}", uuid.to_string().replace("-", ""))
+    }
+
+    /// Returns the name of the systemd slice in which all services associated with the VM are
+    /// running.
+    /// To ensure the uniqueness of the slice, the UUID of the VM'is included in the name. However,
+    /// all hyphens (`-`) are removed, as these serve as implicit delimiters of systemd slices.
+    fn vmm_slice_name(uuid: &Uuid) -> String {
+        format!("vms-{}", uuid.to_string().replace("-", ""))
+    }
+
     /// Returns the directory path where the UNIX socket to the VM is located.
     fn vmm_runtime_directory(&self, uuid: &Uuid) -> PathBuf {
         PathBuf::from(&self.runtime_dir).join(uuid.to_string())
@@ -129,44 +147,6 @@ impl CloudHypervisor {
         PathBuf::from(&self.data_dir).join(uuid.to_string())
     }
 
-    /// Returns the [`PathBuf`] of the VMM socket file.
-    ///
-    /// It is assumed that there is exactly one socket file in the corresponding directory. If
-    /// there are several, the first one is returned.
-    fn vmm_socket_path(&self, uuid: &Uuid) -> Result<Option<PathBuf>> {
-        let dir = self.vmm_runtime_directory(uuid);
-        if dir.exists() {
-            for entry in
-                (fs::read_dir(dir).map_err(|e| HypervisorError::Io(e.to_string()))?).flatten()
-            {
-                if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sock") {
-                    return Ok(Some(entry.path()));
-                }
-            }
-        }
-
-        // Directory does not exist or is empty.
-        Ok(None)
-    }
-
-    /// Returns the process identifier of the VMM process.
-    fn vmm_pid(&self, uuid: &Uuid) -> Result<Option<i32>> {
-        self.vmm_socket_path(uuid)?
-            .map(|path| {
-                path.file_stem()
-                    .ok_or_else(|| HypervisorError::Io("Invalid PID file name.".to_string()))?
-                    .to_string_lossy()
-                    .parse::<i32>()
-                    .map_err(|e| {
-                        HypervisorError::Parsing(format!(
-                            "Failed to parse PID string into i32: {}",
-                            e
-                        ))
-                    })
-            })
-            .transpose()
-    }
-
     /// Returns the directory path where the logs for a VM are located.
     fn vmm_log_directory(&self, uuid: &Uuid) -> PathBuf {
         PathBuf::from(&self.log_dir).join(uuid.to_string())
@@ -174,9 +154,7 @@ impl CloudHypervisor {
 
     /// Try to connect to the UNIX socket of the VM and return a [`UnixStream`].
     fn vmm_connect(&self, uuid: &Uuid) -> Result<UnixStream> {
-        let path = self
-            .vmm_socket_path(uuid)?
-            .ok_or(HypervisorError::Io("Socket file does not exist".into()))?;
+        let path = self.vmm_runtime_directory(uuid).join(CHV_SOCKET_FILE);
         UnixStream::connect(path)
             .map_err(|e| HypervisorError::Io(format!("Failed to connect to socket: {}.", e)))
     }
@@ -247,6 +225,17 @@ impl CloudHypervisor {
             BootVariant::CloudImage => json!(self.default_payload),
         };
 
+        let mut virtiofs: Vec<serde_json::Value> = Vec::new();
+        for fs in &vm_config.virtiofs {
+            virtiofs.push(serde_json::json!({
+                "socket": self.vmm_runtime_directory(uuid).join(format!("{}-virtiofs.sock", fs.tag)),
+                "tag": fs.tag,
+                "num_queues": fs.num_queues,
+                "queue_size": fs.queue_size,
+
+            }))
+        }
+
         json!({
             "cpus": {
                 "boot_vcpus": vm_config.vcpu,
@@ -256,6 +245,8 @@ impl CloudHypervisor {
             "memory": {
                 // MiB -> Byte
                 "size": (vm_config.memory_mb as u64) * 1048576,
+                // virtiofs requires shared=on to enable interprocess memory sharing.
+                "shared": true,
             },
             "payload": payload,
             "disks": serde_json::json!(disks),
@@ -266,6 +257,7 @@ impl CloudHypervisor {
             "serial": { "mode": "Tty" },
             "devices": serde_json::json!(pcidevs),
             "vsock": vsock,
+            "fs": serde_json::json!(virtiofs),
         })
     }
 
@@ -307,29 +299,27 @@ impl CloudHypervisor {
 
     /// Start Cloud Hypervisor VMM process.
     fn vmm_start(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
-        let socket_dir = &self.vmm_runtime_directory(uuid);
-        let log_dir = &self.vmm_log_directory(uuid);
-
         // Check if the VMM is already up and running.
-        if let Ok(mut socket) = self.vmm_connect(uuid) {
-            if self.vmm_ping(&mut socket).is_ok() {
-                warn!("Hypervisor is already running!");
-                return Ok(());
+        let unit_name = Self::vmm_unit_name(uuid);
+        if systemctl_is_active(&unit_name)? {
+            if let Ok(mut socket) = self.vmm_connect(uuid) {
+                if self.vmm_ping(&mut socket).is_ok() {
+                    warn!("Hypervisor is already running!");
+                    return Ok(());
+                }
             }
+            // Stop the service; it is active, but the VMM is unreachable.
+            systemctl_stop(&unit_name)?;
         }
 
+        let run_dir = self.vmm_runtime_directory(uuid);
         // Remove the socket from previous runs.
-        let _ = fs::remove_dir_all(socket_dir);
-
+        let _ = fs::remove_dir_all(&run_dir);
         // Create the directory for the socket file.
-        fs::create_dir_all(socket_dir).map_err(|e| {
-            HypervisorError::Io(format!("Failed to create socket directory: {}", e))
+        fs::create_dir_all(&run_dir).map_err(|e| {
+            HypervisorError::Io(format!("Failed to create runtime directory: {}", e))
         })?;
 
-        let socket_dir_str = socket_dir.to_string_lossy();
-        let log_dir_str = log_dir.to_string_lossy();
-
-        let hv_socket_path = format!("{}/hv.socket", &socket_dir_str);
         // Determine netns if a TapNetDevice is specified.
         let netns = vm_config
             .network_devices
@@ -338,14 +328,11 @@ impl CloudHypervisor {
             .find_map(|dev| match dev {
                 NetworkDevice::Tap(tap) => tap.netns,
             });
-        let mut child = spawn_detached_process(
-            "cloud-hypervisor",
-            &["-v", "--api-socket", &hv_socket_path],
-            netns.as_deref(),
-            &log_dir_str,
-        )?;
+
+        self.systemd_run_cloud_hypervisor(uuid, netns.as_deref())?;
 
         // Wait a few seconds till the Cloud Hypervisor is ready.
+        let hv_socket_path = run_dir.join(CHV_SOCKET_FILE);
         let retry_limit = 3;
         let mut retry_cnt = retry_limit;
         while retry_cnt > 0 {
@@ -362,20 +349,8 @@ impl CloudHypervisor {
         // If no connection could be established after N attempts, the local state is cleaned up
         // and an error is returned.
         if retry_cnt <= 0 {
-            let _ = child.kill().log_err();
-            let _ = fs::remove_dir_all(socket_dir).log_err();
+            let _ = fs::remove_dir_all(run_dir).log_err();
             return Err(HypervisorError::Io("Failed to connect.".to_string()));
-        }
-
-        // Rename socket file to encode PID of the HV process.
-        let pid_socket_path = format!("{}/{}.sock", &socket_dir_str, child.id());
-        if let Err(e) = fs::rename(hv_socket_path, pid_socket_path) {
-            let _ = child.kill().log_err();
-            let _ = fs::remove_dir_all(socket_dir).log_err();
-            return Err(HypervisorError::Io(format!(
-                "Failed to rename socket file: {}",
-                e
-            )));
         }
 
         info!("Cloud Hypervisor started.");
@@ -385,23 +360,22 @@ impl CloudHypervisor {
     /// Stop the Cloud Hypervisor process.
     async fn vmm_stop(&self, uuid: &Uuid) -> Result<()> {
         let socket_dir = &self.vmm_runtime_directory(uuid);
-        if let Some(pid) = self.vmm_pid(uuid)? {
-            match self.vmm_connect(uuid) {
-                // Connection established. Send shutdown request
-                Ok(mut socket) => {
-                    let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
-                    info!("PUT: vmm.shutdown() => {:?}", resp);
-                    // If the VMM returns a error kill the process by sending a signal
-                    if resp.log_err().is_err() {
-                        let _ = kill_with_timeout(pid, 1).log_err();
-                    }
+
+        match self.vmm_connect(uuid) {
+            // Connection established. Send shutdown request.
+            Ok(mut socket) => {
+                let resp = simple_api_command(&mut socket, "PUT", "vmm.shutdown", None);
+                info!("PUT: vmm.shutdown() => {:?}", resp);
+                // If the VMM returns a error stop the process with systemctl.
+                if resp.log_err().is_err() {
+                    systemctl_stop_if_active(&Self::vmm_unit_name(uuid))?;
                 }
-                // Failed to connect to the VMM. Kill the process by sending a signal
-                Err(e) => {
-                    error!("Failed to connect to the Hypervisor: {}", e);
-                    // Log error but do not return, so that in any case the directory is deleted.
-                    let _ = kill_with_timeout(pid, 1).log_err();
-                }
+            }
+            // Failed to connect to the VMM. Stop the VM with systemctl.
+            Err(e) => {
+                error!("Failed to connect to the Hypervisor: {}", e);
+                // Log error but do not return, so that in any case the directory is deleted.
+                let _ = systemctl_stop_if_active(&Self::vmm_unit_name(uuid)).log_err();
             }
         }
 
@@ -464,13 +438,22 @@ impl CloudHypervisor {
         let chv_vm_info = self.vm_info(uuid).await?.ok_or(Application(
             "Can't run a live update against a stopped VM".to_string(),
         ))?;
-        let delta = LiveVmUpdateDelta::try_from(old_config, new_config)?;
 
-        let update_instructions = delta.to_vmm_request_parts(&chv_vm_info, uuid, self)?;
+        let update_instructions = LiveVmUpdateDelta::try_from(old_config, new_config)?
+            .into_instructions(self, &chv_vm_info, uuid)?;
         let mut socket = self.vmm_connect(uuid)?;
 
+        let netns = new_config.network_devices.iter().find_map(|dev| match dev {
+            NetworkDevice::Tap(tap) => tap.netns.clone(),
+        });
+
         use HypervisorError::*;
-        match LiveVmUpdateDelta::run(uuid, &mut socket, &update_instructions).await {
+        match self.execute_live_update_instructions(
+            uuid,
+            netns.as_deref(),
+            &mut socket,
+            &update_instructions,
+        ) {
             Ok(_) if !is_rollback => {
                 info!("Live update of {} succeeded", uuid);
                 Ok(())
@@ -509,7 +492,7 @@ impl CloudHypervisor {
                         ))?;
                         Box::pin(self.vm_live_update(
                             uuid,
-                            &chv_vm_info.to_vm_config(&old_config.boot_variant)?,
+                            &chv_vm_info.to_vm_config(old_config)?,
                             old_config,
                             true,
                         ))
@@ -524,6 +507,43 @@ impl CloudHypervisor {
                 }
             }
         }
+    }
+
+    /// Executes the [`UpdateInstruction`]s created by [`LiveVmUpdateDelta::to_vmm_request_parts`] via
+    /// the provided `socket`. In case of errors, returns the number of successful instructions and
+    /// the error.
+    fn execute_live_update_instructions(
+        &self,
+        vm_uuid: &Uuid,
+        netns: Option<&str>,
+        socket: &mut UnixStream,
+        instructions: &[UpdateInstruction],
+    ) -> std::result::Result<(), (usize, HypervisorError)> {
+        use UpdateInstruction::*;
+
+        for (i, action) in instructions.iter().enumerate() {
+            match action {
+                CloudHypervisor(CloudHypervisorInstruction { endpoint, body }) => {
+                    let msg =
+                        format!("Live update of VM {vm_uuid} for PUT {endpoint} with body {body}");
+                    match simple_api_command(socket, "PUT", endpoint, Some(&body.to_string())) {
+                        Ok(resp) => {
+                            info!("{msg} succeeded => {:?}", resp)
+                        }
+                        Err(e) => {
+                            warn!("{msg} failed: {e}");
+                            return Err((i, HypervisorError::from(e)));
+                        }
+                    }
+                }
+                VirtiofsdStart(virtiofs_dev) => {
+                    self.virtiofsd_start(vm_uuid, virtiofs_dev, netns)
+                        .map_err(|e| (i, e))?;
+                }
+            }
+        }
+
+        Ok(())
     }
 
     /// Deletes the VM using `vm.delete`. Does not stop the VMM.
@@ -616,6 +636,24 @@ impl CloudHypervisor {
             }
         }
 
+        // Validate virtiofs devices.
+        for (i, fs) in vm_config.virtiofs.iter().enumerate() {
+            // virtiofs num_queues must not exceed boot vCPUs.
+            if fs.num_queues > vm_config.vcpu {
+                return Err(BadInputs(format!(
+                    "virtiofs num_queues ({}) must not exceed boot vCPUs ({})",
+                    fs.num_queues, vm_config.vcpu
+                )));
+            }
+            // Ensure unique virtiofs mount tags.
+            if vm_config.virtiofs[..i].iter().any(|x| x.tag == fs.tag) {
+                return Err(BadInputs(format!(
+                    "Duplicate virtiofs mount tag detected: {}",
+                    fs.tag
+                )));
+            }
+        }
+
         Ok(())
     }
 
@@ -647,6 +685,133 @@ impl CloudHypervisor {
             // If the connection fails, the VMStatus is Stopped.
             Err(_) => Ok(None),
         }
+    }
+
+    /// Runs the cloud-hypervisor using `systemd-run` to create a transient service managed by
+    /// systemd inside the computeapi slice.
+    fn systemd_run_cloud_hypervisor(&self, uuid: &Uuid, netns: Option<&str>) -> Result<()> {
+        use std::fs;
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        if systemctl_is_active(&Self::vmm_unit_name(uuid))? {
+            return Ok(());
+        }
+
+        let unit_name = Self::vmm_unit_name(uuid);
+        let log_dir = self.vmm_log_directory(uuid).to_string_lossy().into_owned();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_else(|e| e.duration())
+            .as_millis();
+
+        fs::create_dir_all(self.vmm_log_directory(uuid))
+            .map_err(|e| HypervisorError::Io(format!("Failed to create log directory: {}", e)))?;
+
+        let mut systemd_run = Command::new("systemd-run");
+        systemd_run.args([
+            "--slice-inherit",
+            &format!("--slice={}", Self::vmm_slice_name(uuid)),
+            &format!("--unit={unit_name}"),
+            &format!("--property=StandardOutput=append:{log_dir}/{unit_name}_{now}_stdout.log"),
+            &format!("--property=StandardError=append:{log_dir}/{unit_name}_{now}_stderr.log"),
+        ]);
+        if let Some(netns) = netns {
+            systemd_run.arg(format!(
+                "--property=NetworkNamespacePath=/var/run/netns/{netns}",
+            ));
+        }
+
+        systemd_run.args([
+            "cloud-hypervisor",
+            "-v",
+            "--api-socket",
+            &self
+                .vmm_runtime_directory(uuid)
+                .join(CHV_SOCKET_FILE)
+                .to_string_lossy(),
+        ]);
+
+        systemd_run
+            .spawn()
+            .map_err(|e| HypervisorError::Io(format!("Failed to start system service: {}", e)))?;
+
+        Ok(())
+    }
+
+    /// Starts virtiofsd for all configured virtiofs devices.
+    fn virtiofsd_start(
+        &self,
+        uuid: &Uuid,
+        fs_config: &Virtiofs,
+        netns: Option<&str>,
+    ) -> Result<()> {
+        std::fs::create_dir_all(&fs_config.host_path).map_err(|e| {
+            HypervisorError::Io(format!("Failed to create virtiofs host directory: {e}"))
+        })?;
+        self.systemd_run_virtiofsd(uuid, fs_config, netns)?;
+
+        Ok(())
+    }
+
+    /// Runs virtiofsd using `systemd-run` to create a transient service managed by systemd inside
+    /// the computeapi slice.
+    fn systemd_run_virtiofsd(
+        &self,
+        uuid: &Uuid,
+        fs_config: &Virtiofs,
+        netns: Option<&str>,
+    ) -> Result<()> {
+        use std::process::Command;
+        let vmm_unit_name = Self::vmm_unit_name(uuid);
+        let unit_name = format!(
+            "virtiofs-{}-{}",
+            uuid.to_string().replace("-", ""),
+            fs_config.tag
+        );
+
+        if systemctl_is_active(&unit_name)? {
+            return Ok(());
+        }
+
+        // Determine netns if a TapNetDevice is specified.
+        let mut systemd_run = Command::new("systemd-run");
+
+        systemd_run.args([
+            "--slice-inherit",
+            &format!("--slice={}", Self::vmm_slice_name(uuid)),
+            &format!("--unit={unit_name}"),
+            &format!("--property=Before={vmm_unit_name}.service"),
+            &format!("--property=PartOf={vmm_unit_name}.service"),
+        ]);
+        if let Some(netns) = netns {
+            systemd_run.arg(format!(
+                "--property=NetworkNamespacePath=/var/run/netns/{netns}"
+            ));
+        }
+
+        systemd_run.args([
+            "virtiofsd",
+            "--shared-dir",
+            &fs_config.host_path.to_string_lossy(),
+            "--tag",
+            &fs_config.tag,
+            "--socket-path",
+            &self
+                .vmm_runtime_directory(uuid)
+                .join(format!("{}-virtiofs.sock", fs_config.tag))
+                .to_string_lossy(),
+        ]);
+
+        if fs_config.readonly {
+            systemd_run.arg("--readonly");
+        }
+
+        systemd_run
+            .spawn()
+            .map_err(|e| HypervisorError::Io(format!("Failed to start system service: {}", e)))?;
+
+        Ok(())
     }
 }
 
@@ -690,19 +855,23 @@ impl Hypervisor for CloudHypervisor {
             return Ok(());
         }
 
-        // Make sure the network namespace exists.
-        for net_dev in &vm_config.network_devices {
-            if let NetworkDevice::Tap(TapNetDevice {
-                netns: Some(netns), ..
-            }) = net_dev
-            {
-                let _ = ip_netns::create_network_namespace_and_enable_lo(run_command, netns);
+        // Create and return network namespace.
+        let netns = vm_config.network_devices.iter().find_map(|dev| match dev {
+            NetworkDevice::Tap(tap) => {
+                if let Some(netns) = &tap.netns {
+                    let _ = ip_netns::create_network_namespace_and_enable_lo(run_command, netns);
+                }
+                tap.netns.clone()
             }
-        }
+        });
 
         // Start the VMM process.
         self.vmm_start(uuid, &vm_config)?;
         let mut socket = self.vmm_connect(uuid)?;
+        // Start potential virtiofsd processes.
+        for fs_config in &vm_config.virtiofs {
+            self.virtiofsd_start(uuid, fs_config, netns.as_deref())?;
+        }
 
         if self.redeploy_vms_on_start {
             info!("Remove VM from VMM for complete redeployment");
@@ -723,7 +892,7 @@ impl Hypervisor for CloudHypervisor {
         }
 
         // Start the VM.
-        let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None)?;
+        let resp = simple_api_command(&mut socket, "PUT", "vm.boot", None).log_err()?;
         info!("PUT: vm.boot() => {:?}", resp);
         Ok(())
     }
@@ -876,10 +1045,26 @@ struct LiveVmUpdateDelta {
     attach_pci_devs: Vec<PciDevice>,
     /// PCI devices to remove.
     detach_pci_devs: Vec<PciDevice>,
+    // Virtiofs devices to add.
+    attach_fs_devs: Vec<Virtiofs>,
+    // Virtiofs devices to remove.
+    detach_fs_devs: Vec<Virtiofs>,
     /// New vCPU and RAM MiB amount. None if it should remain unchanged.
     new_vcpu_and_ram_mib: Option<(u32, u32)>,
     /// Tristate: If None, unchanged; bool defines new state.
     new_vsock_state: Option<bool>,
+}
+
+#[derive(Debug, PartialEq)]
+enum UpdateInstruction {
+    VirtiofsdStart(Virtiofs),
+    CloudHypervisor(CloudHypervisorInstruction),
+}
+
+#[derive(Debug, PartialEq)]
+struct CloudHypervisorInstruction {
+    endpoint: &'static str,
+    body: Value,
 }
 
 impl LiveVmUpdateDelta {
@@ -923,6 +1108,19 @@ impl LiveVmUpdateDelta {
         let vol_dev_diff = Self::exclusive_elements(&old.block_devices, &new.block_devices);
         let pci_dev_diff = Self::exclusive_elements(&old.pci_devices, &new.pci_devices);
 
+        for fs in old.virtiofs.iter() {
+            // Detect in-place modifications by checking for devices with the same tag but
+            // different configuration.
+            if new.virtiofs.iter().any(|x| x.tag == fs.tag && x != fs) {
+                return Err(BadInputs(format!(
+                    "In-place modification of virtiofs devices is not supported: {}",
+                    fs.tag
+                )));
+            }
+        }
+
+        let fs_dev_diff = Self::exclusive_elements(&old.virtiofs, &new.virtiofs);
+
         let new_vcpu_and_ram = if (old.vcpu, old.memory_mb) == (new.vcpu, new.memory_mb) {
             None
         } else {
@@ -944,9 +1142,38 @@ impl LiveVmUpdateDelta {
             attach_volumes: vol_dev_diff.1,
             detach_pci_devs: pci_dev_diff.0,
             attach_pci_devs: pci_dev_diff.1,
+            detach_fs_devs: fs_dev_diff.0,
+            attach_fs_devs: fs_dev_diff.1,
             new_vcpu_and_ram_mib: new_vcpu_and_ram,
             new_vsock_state,
         })
+    }
+
+    // Converts the logical delta into a list of [`UpdateInstructions`] to be executed on the host
+    // machine in order to achieve the desired target state of the live-update.
+    fn into_instructions(
+        self,
+        hv: &CloudHypervisor,
+        chv_vm_info: &chv_api_types::VmInfo,
+        uuid: &Uuid,
+    ) -> Result<Vec<UpdateInstruction>> {
+        let virtiofsd_start: Vec<UpdateInstruction> = self
+            .attach_fs_devs
+            .iter()
+            .map(|dev| UpdateInstruction::VirtiofsdStart(dev.clone()))
+            .collect();
+
+        let vm_actions: Vec<UpdateInstruction> = self
+            .to_vmm_request_parts(chv_vm_info, uuid, hv)?
+            .into_iter()
+            .map(UpdateInstruction::CloudHypervisor)
+            .collect();
+
+        // Order is important to run virtiofsd services first before the VMM is updated
+        Ok(std::iter::empty()
+            .chain(virtiofsd_start)
+            .chain(vm_actions)
+            .collect())
     }
 
     /// Converts the logical delta into a list of CHV API request parts,
@@ -957,7 +1184,7 @@ impl LiveVmUpdateDelta {
         chv_vm_info: &chv_api_types::VmInfo,
         uuid: &Uuid,
         hv: &CloudHypervisor,
-    ) -> Result<Vec<(&'static str, Value)>> {
+    ) -> Result<Vec<CloudHypervisorInstruction>> {
         let mut instructions = vec![];
 
         // Add instructions for attaching network devices.
@@ -966,7 +1193,10 @@ impl LiveVmUpdateDelta {
                 None => json!({ "tap": &tap.name }),
                 Some(mac) => json!({ "tap": tap.name, "mac": &mac }),
             };
-            instructions.push(("vm.add-net", req_body));
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.add-net",
+                body: req_body,
+            });
         }
 
         // Add instructions for attaching volumes.
@@ -974,13 +1204,33 @@ impl LiveVmUpdateDelta {
             CloudHypervisor::volume_paths_and_types(&hv.volume_manager, &self.attach_volumes)?;
         for (vol_path, vol_type) in add_vols {
             let req_body = json!({ "path": vol_path.to_string_lossy(), "readonly": false, "image_type": vol_type });
-            instructions.push(("vm.add-disk", req_body));
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.add-disk",
+                body: req_body,
+            });
         }
 
         // Add instructions for attaching PCI devices.
         for pci_dev in &self.attach_pci_devs {
             let req_body = json!({ "path": &pci_dev.path });
-            instructions.push(("vm.add-device", req_body));
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.add-device",
+                body: req_body,
+            });
+        }
+
+        // Add instructions for attaching virtiofs devices.
+        for fs_dev in &self.attach_fs_devs {
+            let req_body = json!({
+                "tag": fs_dev.tag,
+                "socket": hv.vmm_runtime_directory(uuid).join(format!("{}-virtiofs.sock", fs_dev.tag)),
+                "num_queues": fs_dev.num_queues,
+                "queue_size": fs_dev.queue_size,
+            });
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.add-fs",
+                body: req_body,
+            });
         }
 
         // Add instructions for detaching disks and network devices via their internal IDs.
@@ -1005,9 +1255,21 @@ impl LiveVmUpdateDelta {
                         &dev.path.to_string_lossy()
                     )))
             }))
+            .chain(self.detach_fs_devs.iter().map(|dev| {
+                chv_vm_info
+                    .get_fs_device_id(&dev.tag)
+                    .ok_or(Application(format!(
+                        "Virtiofs device {} not found in vm.info",
+                        &dev.tag
+                    )))
+            }))
             .collect::<std::result::Result<Vec<_>, HypervisorError>>()?;
+
         for device_id in ids_to_remove {
-            instructions.push(("vm.remove-device", json!({"id": device_id})));
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({"id": device_id}),
+            });
         }
 
         // Add instructions for adjusting vCPU / RAM. It's important that this is
@@ -1018,7 +1280,10 @@ impl LiveVmUpdateDelta {
                 "desired_vcpus": vcpu,
                 "desired_ram": (*ram_mib as u64) * 1024 * 1024 // Convert MiB to Byte.
             });
-            instructions.push(("vm.resize", req_body));
+            instructions.push(CloudHypervisorInstruction {
+                endpoint: "vm.resize",
+                body: req_body,
+            });
         }
 
         match self.new_vsock_state {
@@ -1027,43 +1292,21 @@ impl LiveVmUpdateDelta {
                     "socket": &hv.vmm_runtime_directory(uuid).join(VSOCK_SOCKET_FILE),
                     "cid": 3
                 });
-                instructions.push(("vm.add-vsock", req_body));
+                instructions.push(CloudHypervisorInstruction {
+                    endpoint: "vm.add-vsock",
+                    body: req_body,
+                });
             }
             Some(false) => {
-                instructions.push((
-                    "vm.remove-device",
-                    json!({"id": chv_vm_info.get_vsock_device_id()}),
-                ));
+                instructions.push(CloudHypervisorInstruction {
+                    endpoint: "vm.remove-device",
+                    body: json!({"id": chv_vm_info.get_vsock_device_id()}),
+                });
             }
             None => {}
         }
 
         Ok(instructions)
-    }
-
-    /// Executes the request `instructions` created via [`Self::to_vmm_request_parts`] via
-    /// the provided `socket`. `vm_uuid` is only used for logging. In case of errors, returns the
-    /// number of successful instructions and the error.
-    async fn run(
-        vm_uuid: &Uuid,
-        socket: &mut UnixStream,
-        instructions: &Vec<(&'static str, Value)>,
-    ) -> std::result::Result<(), (usize, HypervisorError)> {
-        for (i, (endpoint, req_body)) in instructions.iter().enumerate() {
-            let msg =
-                format!("Live update of VM {vm_uuid} for PUT {endpoint} with body {req_body}");
-            match simple_api_command(socket, "PUT", endpoint, Some(&req_body.to_string())) {
-                Ok(resp) => {
-                    info!("{msg} succeeded => {:?}", resp)
-                }
-                Err(e) => {
-                    warn!("{msg} failed: {e}");
-                    return Err((i, HypervisorError::from(e)));
-                }
-            }
-        }
-
-        Ok(())
     }
 }
 
@@ -1072,11 +1315,12 @@ impl LiveVmUpdateDelta {
 mod chv_api_types {
     use super::Result;
     use crate::dto::{
-        BootVariant, MacAddress, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, VmConfig,
+        MacAddress, NetworkDevice, PciDevice, TapNetDevice, TargetVmStatus, Virtiofs, VmConfig,
         VmStatus,
     };
     use crate::hypervisors::HypervisorError;
     use serde::Deserialize;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use uuid::Uuid;
 
@@ -1106,6 +1350,8 @@ mod chv_api_types {
         pub devices: Vec<Device>,
         #[serde(default)]
         pub vsock: Option<VsockDevice>,
+        #[serde(default, deserialize_with = "null_to_empty_vec")]
+        pub fs: Vec<FsConfig>,
     }
 
     #[derive(Debug, PartialEq, Deserialize)]
@@ -1156,6 +1402,15 @@ mod chv_api_types {
         pub id: String,
     }
 
+    #[derive(Debug, PartialEq, Deserialize)]
+    pub struct FsConfig {
+        pub tag: String,
+        pub socket: PathBuf,
+        pub num_queues: u32,
+        pub queue_size: u16,
+        pub id: String,
+    }
+
     impl VmInfo {
         pub fn to_vm_status(&self) -> VmStatus {
             match self.state {
@@ -1169,7 +1424,7 @@ mod chv_api_types {
         /// Only intended for detecting configuration drifts!
         ///
         /// Note: `target_state` value is arbitrary and should be ignored.
-        pub fn to_vm_config(&self, with_boot_variant: &BootVariant) -> Result<VmConfig> {
+        pub fn to_vm_config(&self, with_old_vm_config: &VmConfig) -> Result<VmConfig> {
             // Retrieve volume UUIDs from full disk paths.
             let block_devices: Result<Vec<Uuid>> = self
                 .config
@@ -1208,16 +1463,46 @@ mod chv_api_types {
                 })
                 .collect();
 
+            let virtiofs: Vec<Virtiofs> = {
+                let virtiofs_host_paths: HashMap<&str, (&PathBuf, bool)> = with_old_vm_config
+                    .virtiofs
+                    .iter()
+                    .map(|fs| (fs.tag.as_str(), (&fs.host_path, fs.readonly)))
+                    .collect();
+                self
+                .config
+                .fs
+                .iter()
+                .map(|fs| {
+                    let (host_path, readonly) = virtiofs_host_paths
+                        .get(fs.tag.as_str())
+                        .ok_or(HypervisorError::Application(
+                            "The virtiofs tag used by CloudHypervisor does not exist in the ComputeAPI configuration.".to_string()
+                        ))?;
+                    Ok(Virtiofs {
+                        // Use the host_path from the old_config, because we cannot determine the
+                        // host_path from FsConfig.
+                        host_path: host_path.to_path_buf(),
+                        readonly: *readonly,
+                        tag: fs.tag.clone(),
+                        num_queues: fs.num_queues,
+                        queue_size: fs.queue_size,
+                    })
+                })
+                .collect::<Result<Vec<Virtiofs>>>()?
+            };
+
             Ok(VmConfig {
                 vcpu: self.config.cpus.boot_vcpus,
                 vcpu_kvm_hyperv: self.config.cpus.kvm_hyperv,
                 memory_mb: (self.config.memory.size / (1024 * 1024)) as u32,
                 block_devices: block_devices?,
                 network_devices,
-                boot_variant: with_boot_variant.clone(),
+                boot_variant: with_old_vm_config.boot_variant.clone(),
                 pci_devices,
                 vsock: self.config.vsock.is_some(),
                 target_state: TargetVmStatus::Running, // TODO ???
+                virtiofs,
             })
         }
 
@@ -1249,6 +1534,14 @@ mod chv_api_types {
                 .map(|dev| dev.id.clone())
         }
 
+        pub fn get_fs_device_id(&self, tag: &str) -> Option<String> {
+            self.config
+                .fs
+                .iter()
+                .find(|dev| dev.tag == tag)
+                .map(|dev| dev.id.clone())
+        }
+
         pub fn get_vsock_device_id(&self) -> Option<String> {
             self.config.vsock.as_ref().map(|dev| dev.id.clone())
         }
@@ -1257,6 +1550,7 @@ mod chv_api_types {
     #[cfg(test)]
     pub mod test {
         use super::*;
+        use crate::dto::BootVariant;
         use serde_json::Value;
         use uuid::Uuid;
 
@@ -1362,7 +1656,15 @@ mod chv_api_types {
                   "iommu": false
                 },
                 "balloon": null,
-                "fs": null,
+                "fs": [
+                  {
+                     "tag": "testTag",
+                     "socket": "/run/compute_api/00000000-0000-0000-0000-000000000000/testTag-virtiofs.sock",
+                     "num_queues": 1,
+                     "queue_size": 1024,
+                     "id": "_fs42"
+                  }
+                ],
                 "pmem": null,
                 "serial": {
                   "file": null,
@@ -1558,6 +1860,15 @@ mod chv_api_types {
                         },
                     ],
                     vsock: None,
+                    fs: vec![
+                        FsConfig {
+                            tag: "testTag".to_string(),
+                            socket: PathBuf::from("/run/compute_api/00000000-0000-0000-0000-000000000000/testTag-virtiofs.sock"),
+                            num_queues: 1,
+                            queue_size: 1024,
+                            id: "_fs42".to_string(),
+                        }
+                    ],
                 },
                 state: State::Running,
             }
@@ -1586,6 +1897,7 @@ mod chv_api_types {
 
         #[test]
         fn test_vm_info_to_vm_config() {
+            let virtiofs_host_path = PathBuf::from("/virtiofs/host/path");
             let expected = VmConfig {
                 vcpu: 1,
                 vcpu_kvm_hyperv: false,
@@ -1610,13 +1922,16 @@ mod chv_api_types {
                 ],
                 vsock: false,
                 boot_variant: BootVariant::CloudImage,
+                virtiofs: vec![Virtiofs {
+                    host_path: virtiofs_host_path.clone(),
+                    tag: "testTag".to_string(),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                }],
             };
-            assert_eq!(
-                expected,
-                chv_vm_info()
-                    .to_vm_config(&BootVariant::CloudImage)
-                    .unwrap()
-            );
+
+            assert_eq!(expected, chv_vm_info().to_vm_config(&expected).unwrap());
         }
     }
 }
@@ -1645,6 +1960,22 @@ mod test {
                 path: PathBuf::from("/sys/bus/pci/devices/0000:03:00.0/"),
             }],
             vsock: false,
+            virtiofs: vec![
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs1"),
+                    tag: String::from("tag1"),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs42"),
+                    tag: String::from("tag42"),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         }
     }
@@ -1666,7 +1997,7 @@ mod test {
     }
 
     #[test]
-    fn test_cloud_hypervisor_socket_directroy() {
+    fn test_cloud_hypervisor_socket_directory() {
         let config = CloudHypervisorConfig {
             runtime_dir: "/run/compute-api/vms".into(),
             ..Default::default()
@@ -1694,7 +2025,7 @@ mod test {
             .map(|u| (hv.volume_manager.get_volume_file_path(u), "Raw"))
             .collect();
 
-        let uuid = Uuid::new_v4();
+        let uuid = Uuid::nil();
 
         let expected_vm_create_body = r#"
         {
@@ -1723,7 +2054,22 @@ mod test {
                     "image_type": "Raw"
                 }
             ],
+            "fs": [
+                {
+                    "socket": "/run/compute-api/vms/00000000-0000-0000-0000-000000000000/tag1-virtiofs.sock",
+                    "tag": "tag1",
+                    "num_queues": 1,
+                    "queue_size": 1024
+                },
+                {
+                    "socket": "/run/compute-api/vms/00000000-0000-0000-0000-000000000000/tag42-virtiofs.sock",
+                    "tag": "tag42",
+                    "num_queues": 1,
+                    "queue_size": 1024
+                }
+            ],
             "memory": {
+                "shared": true,
                 "size": 4294967296
             },
             "net": [
@@ -1804,6 +2150,16 @@ mod test {
                 },
             ],
             vsock: false,
+            virtiofs: vec![
+                // Same host_path, different tag
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs1"),
+                    tag: String::from("tag-old"),
+                    num_queues: 2,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         };
 
@@ -1829,6 +2185,29 @@ mod test {
             }],
             new_vcpu_and_ram_mib: Some((1, 4096)),
             new_vsock_state: None,
+            attach_fs_devs: vec![
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs1"),
+                    tag: String::from("tag1"),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs42"),
+                    tag: String::from("tag42"),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+            ],
+            detach_fs_devs: vec![Virtiofs {
+                host_path: PathBuf::from("/tmp/virtiofs1"),
+                tag: String::from("tag-old"),
+                num_queues: 2,
+                queue_size: 1024,
+                ..Default::default()
+            }],
         };
         assert_eq!(expected, diff);
 
@@ -1841,6 +2220,22 @@ mod test {
 
         let other_config = VmConfig {
             memory_mb: 9000,
+            ..vm_config()
+        };
+        let diff = LiveVmUpdateDelta::try_from(&vm_config(), &other_config);
+        assert!(diff.is_err());
+
+        let other_config = VmConfig {
+            virtiofs: vec![
+                // Same tag, different host_path
+                Virtiofs {
+                    host_path: PathBuf::from("/tmp/virtiofs-new"),
+                    tag: String::from("tag1"),
+                    num_queues: 1,
+                    queue_size: 1024,
+                    ..Default::default()
+                },
+            ],
             ..vm_config()
         };
         let diff = LiveVmUpdateDelta::try_from(&vm_config(), &other_config);
@@ -1868,11 +2263,12 @@ mod test {
                 net: vec![],
                 devices: vec![],
                 vsock: None,
+                fs: vec![],
             },
             state: chv_api_types::State::Running,
         };
 
-        let uuid = Uuid::new_v4();
+        let uuid = Uuid::nil();
 
         // Test adding network devices.
         // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L302.
@@ -1895,11 +2291,14 @@ mod test {
             .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
             .unwrap();
         let expected_instr = vec![
-            ("vm.add-net", json!({ "tap": "tapvm01" })),
-            (
-                "vm.add-net",
-                json!({ "tap": "tapvm02", "mac": "50:52:54:43:4c:30" }),
-            ),
+            CloudHypervisorInstruction {
+                endpoint: "vm.add-net",
+                body: json!({ "tap": "tapvm01" }),
+            },
+            CloudHypervisorInstruction {
+                endpoint: "vm.add-net",
+                body: json!({ "tap": "tapvm02", "mac": "50:52:54:43:4c:30" }),
+            },
         ];
         assert_eq!(instr, expected_instr);
 
@@ -1912,22 +2311,20 @@ mod test {
             attach_volumes: vec![uuid5, uuid7, uuid8],
             ..Default::default()
         };
-        let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
-            .unwrap();
+        let instr = diff.into_instructions(&hv, &empty_chv_info, &uuid).unwrap();
         let expected_instr = vec![
-            (
-                "vm.add-disk",
-                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid5), "readonly": false, "image_type": "Raw" }),
-            ),
-            (
-                "vm.add-disk",
-                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid7), "readonly": false, "image_type": "Qcow2" }),
-            ),
-            (
-                "vm.add-disk",
-                json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid8), "readonly": false, "image_type": "Vhdx" }),
-            ),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-disk",
+                body: json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid5), "readonly": false, "image_type": "Raw" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-disk",
+                body: json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid7), "readonly": false, "image_type": "Qcow2" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-disk",
+                body: json!({ "path": &hv.volume_manager.get_volume_file_path(&uuid8), "readonly": false, "image_type": "Vhdx" }),
+            }),
         ];
         assert_eq!(instr, expected_instr);
 
@@ -1945,12 +2342,16 @@ mod test {
             attach_pci_devs: pci_devices.clone(),
             ..Default::default()
         };
-        let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
-            .unwrap();
+        let instr = diff.into_instructions(&hv, &empty_chv_info, &uuid).unwrap();
         let expected_instr = vec![
-            ("vm.add-device", json!({ "path": "/blubb"})),
-            ("vm.add-device", json!({ "path": "/beep"})),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-device",
+                body: json!({ "path": "/blubb"}),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-device",
+                body: json!({ "path": "/beep"}),
+            }),
         ];
         assert_eq!(instr, expected_instr);
 
@@ -1960,16 +2361,38 @@ mod test {
             new_vcpu_and_ram_mib: Some((42, 4048)),
             ..Default::default()
         };
-        let instr = diff
-            .to_vmm_request_parts(&empty_chv_info, &uuid, &hv)
-            .unwrap();
-        let expected_instr = vec![(
-            "vm.resize",
-            json!({ "desired_vcpus": 42, "desired_ram": 4048_u64 * 1024 * 1024 }),
+        let instr = diff.into_instructions(&hv, &empty_chv_info, &uuid).unwrap();
+        let expected_instr = vec![UpdateInstruction::CloudHypervisor(
+            CloudHypervisorInstruction {
+                endpoint: "vm.resize",
+                body: json!({ "desired_vcpus": 42, "desired_ram": 4048_u64 * 1024 * 1024 }),
+            },
         )];
         assert_eq!(instr, expected_instr);
 
-        // Test removal of networks and volumes.
+        // Test adding virtiofs devices.
+        let fs = Virtiofs {
+            host_path: PathBuf::from("/tmp/test"),
+            tag: "testTag".to_string(),
+            num_queues: 1,
+            queue_size: 1024,
+            ..Default::default()
+        };
+        let diff = LiveVmUpdateDelta {
+            attach_fs_devs: vec![fs.clone()],
+            ..Default::default()
+        };
+        let instr = diff.into_instructions(&hv, &empty_chv_info, &uuid).unwrap();
+        let expected_instr = vec![
+            UpdateInstruction::VirtiofsdStart(fs.clone()),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.add-fs",
+                body: json!({"num_queues": 1, "queue_size": 1024, "socket": "/run/compute-api/vms/00000000-0000-0000-0000-000000000000/testTag-virtiofs.sock", "tag": "testTag"}),
+            }),
+        ];
+        assert_eq!(instr, expected_instr);
+
+        // Test removal of networks, volumes and virtiofs.
         // See https://github.com/cloud-hypervisor/cloud-hypervisor/blob/stable/v51.x/vmm/src/api/openapi/cloud-hypervisor.yaml#L220.
         let diff = LiveVmUpdateDelta {
             detach_volumes: vec![uuid5, uuid7],
@@ -1978,18 +2401,38 @@ mod test {
                 ..Default::default()
             })],
             detach_pci_devs: pci_devices,
+            detach_fs_devs: vec![fs.clone()],
             ..Default::default()
         };
 
         let instr = diff
-            .to_vmm_request_parts(&chv_api_types::test::chv_vm_info(), &uuid, &hv)
+            .into_instructions(&hv, &chv_api_types::test::chv_vm_info(), &uuid)
             .unwrap();
         let expected_instr = vec![
-            ("vm.remove-device", json!({ "id": "_net33" })),
-            ("vm.remove-device", json!({ "id": "_disk42" })),
-            ("vm.remove-device", json!({ "id": "_disk84" })),
-            ("vm.remove-device", json!({ "id": "_device9001" })),
-            ("vm.remove-device", json!({ "id": "_device9002" })),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_net33" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_disk42" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_disk84" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_device9001" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_device9002" }),
+            }),
+            UpdateInstruction::CloudHypervisor(CloudHypervisorInstruction {
+                endpoint: "vm.remove-device",
+                body: json!({ "id": "_fs42" }),
+            }),
         ];
         assert_eq!(instr, expected_instr);
 
@@ -2004,10 +2447,10 @@ mod test {
 
         let path = hv.vmm_runtime_directory(&uuid).join(VSOCK_SOCKET_FILE);
 
-        let expected_instr = vec![(
-            "vm.add-vsock",
-            json!({"cid": 3, "socket": path.to_string_lossy()}),
-        )];
+        let expected_instr = vec![CloudHypervisorInstruction {
+            endpoint: "vm.add-vsock",
+            body: json!({"cid": 3, "socket": path.to_string_lossy()}),
+        }];
 
         assert_eq!(instr, expected_instr);
 

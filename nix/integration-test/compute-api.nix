@@ -4,10 +4,12 @@
 {
   name = "ComputeAPI Test";
 
+  interactive.sshBackdoor.enable = true;
+
   nodes.computeApi = {
     virtualisation.memorySize = 3072;
     virtualisation.diskSize = 8192;
-
+    virtualisation.graphics = false;
     services.scl.computeApi = {
       enable = true;
       logLevel = "DEBUG";
@@ -47,6 +49,7 @@
     VMM_TMP_DIR = f"/var/tmp/compute-api/vms/{VM_UUID}"
     VMM_RUN_DIR = f"/var/run/compute-api/vms/{VM_UUID}"
     VMM_DATA_DIR = f"/var/lib/compute-api/vms/{VM_UUID}"
+    VMM_VIRTIOFS_DIR = f"{VMM_DATA_DIR}/virtiofs-share"
 
     VOLUME_ROOT = "/var/lib/compute-api/volumes";
 
@@ -99,6 +102,11 @@
       }
     }
 
+    VM_VIRTIOFS_TAG_1 = "test123"
+    VM_VIRTIOFS_CONFIG_1 = [ { "host_path": VMM_VIRTIOFS_DIR, "tag": VM_VIRTIOFS_TAG_1 } ]
+    VM_VIRTIOFS_TAG_3 = "test321"
+    VM_VIRTIOFS_CONFIG_3 = [ { "host_path": VMM_VIRTIOFS_DIR, "readonly": True, "tag": VM_VIRTIOFS_TAG_3, "queue_size": 2048 } ]
+
     VM_CONFIG = {
       "boot_variant": "cloud_image",
       "vcpu": 2,
@@ -109,8 +117,9 @@
         f"{EMPTY_VOLUME_1_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "loltap" } } ],
-      "target_state": "running",
-      "vsock": True
+      "vsock": True,
+      "virtiofs": VM_VIRTIOFS_CONFIG_1,
+      "target_state": "running"
     }
 
     VM_CONFIG_2 = {
@@ -134,9 +143,16 @@
         f"{EMPTY_VOLUME_2_UUID}"
       ],
       "network_devices": [ { "tap": { "name": "tap01", "mac": "50:52:54:43:4c:31" } }, { "tap": { "name": "footap" } } ],
-      "target_state": "running",
       "vsock": False,
+      "virtiofs": VM_VIRTIOFS_CONFIG_3,
+      "target_state": "running"
     }
+
+    SSHPASS = (
+        "sshpass -p 'seven' "
+        "ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t "
+        "seven@192.168.10.42"
+    )
 
     def prepare_tap_interface():
         computeApi.execute("ip tuntap add tap01 mode tap")
@@ -150,11 +166,11 @@
         computeApi.succeed("ping -c 1 192.168.10.1")
 
     # Returns the full path of the CHV socket file of the main VM we use for testing.
-    def socket_file():
-        pid_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/*.sock").split()
-        assert len(pid_files) == 1
-        return pid_files[0]
-    
+    def chv_socket_file():
+        sock_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/chv.sock").split()
+        assert len(sock_files) == 1
+        return sock_files[0]
+
     def vsock_file():
         vsock_files = computeApi.succeed(f"ls {VMM_RUN_DIR}/ch.vsock").split()
         assert len(vsock_files) == 1
@@ -162,7 +178,7 @@
 
     # Similar to CURL_BODY but using the unix domain socket file of the CHV of the main VM we use for testing.
     def curl_chv_body():
-        return f"{CURL_BODY} --unix-socket {socket_file()}"
+        return f"{CURL_BODY} --unix-socket {chv_socket_file()}"
 
     computeApi.start(allow_reboot = True)
 
@@ -289,7 +305,7 @@
     assert status == '200'
 
     print("Check if the PID/Socket file exists")
-    pid_file = socket_file()
+    pid_file = chv_socket_file()
 
     print("Check if the vsock socket exists")
     vsock_file = vsock_file()
@@ -298,20 +314,28 @@
     output = computeApi.succeed("tree -L 10 /var/lib/compute-api/")
     print(output)
 
-    print("Check if the particle_vmm process is running")
-    pid = pid_file.split('/')[-1].split('.')[0]
-    computeApi.succeed(f"kill -0 {pid}")
+    print("Check if the vm services are running")
+    systemd_id = VM_UUID.replace("-", "")
+    computeApi.succeed(f'systemctl is-active --quiet cloudhypervisor-{systemd_id}')
+    computeApi.succeed(f'systemctl is-active --quiet virtiofs-{systemd_id}-{VM_VIRTIOFS_TAG_1}')
 
     print("Try to ping the VM")
     computeApi.wait_until_succeeds("ping -c 1 192.168.10.42")
 
     print("Try to access the VM via SSH")
-    output = computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 ip a"
-    )
+    output = computeApi.wait_until_succeeds(f"{SSHPASS} ip a")
     print("Check guest-side tap device mac address")
     print(output)
     assert "50:52:54:43:4c:31" in output
+
+    print("virtiofs: Verify that the shared directory has been created on the host")
+    computeApi.succeed(f"test -d {VMM_VIRTIOFS_DIR}")
+    print("virtiofs: Mount the virtiofs device within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG_1} /media")
+    print("virtiofs: Create a file from within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo touch /media/test")
+    print("virtiofs: Check whether the file now also exists on the host")
+    computeApi.succeed(f"test -f {VMM_VIRTIOFS_DIR}/test")
 
     print("Perform a live update of the VM")
     status = computeApi.succeed(
@@ -320,7 +344,7 @@
     assert status == '200'
 
     print("Ssh still works and we can already observe some changes")
-    output = computeApi.wait_until_succeeds("sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 lscpu")
+    output = computeApi.wait_until_succeeds(f"{SSHPASS} lscpu")
     print(output)
 
     print("Verify live update changes via CHV API")
@@ -332,6 +356,8 @@
     assert "footap" in vm_info, "Tap interface footap should be attached after live update"
     assert EMPTY_VOLUME_1_UUID not in vm_info, f"{EMPTY_VOLUME_1_UUID} should be detached after live update"
     assert EMPTY_VOLUME_2_UUID in vm_info, f"{EMPTY_VOLUME_2_UUID} should be attached after live update"
+    assert vm_info_json["config"]["fs"][0]["tag"] == VM_VIRTIOFS_CONFIG_3[0]["tag"], "Wrong virtiofs tag after live update"
+    assert vm_info_json["config"]["fs"][0]["queue_size"] == VM_VIRTIOFS_CONFIG_3[0]["queue_size"], "Wrong virtiofs queue_size after live update"
 
     print("Verify that vsock is now disabled")
     assert vm_info_json["config"]["vsock"] is None
@@ -355,9 +381,14 @@
     assert vm['status'] == 'running'
 
     print("Access the VM via SSH")
-    computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
-    )
+    computeApi.wait_until_succeeds(f"{SSHPASS} whoami")
+
+    print("virtiofs: Mount the virtiofs device within the VM")
+    computeApi.succeed(f"{SSHPASS} sudo mount -t virtiofs {VM_VIRTIOFS_TAG_3} /media")
+    print("virtiofs: Check if the file in the shared directory exists after reboot")
+    computeApi.succeed(f"{SSHPASS} sudo test -f /media/test")
+    print("virtiofs: Fail to create a file from within the VM")
+    computeApi.fail(f"{SSHPASS} sudo touch /media/fail")
 
     print("Stop the VM and validate its status")
     status = computeApi.succeed(
@@ -394,9 +425,7 @@
 
 
     print("Access the VM via SSH again")
-    computeApi.wait_until_succeeds(
-      "sshpass -p 'seven' ssh -o 'StrictHostKeyChecking no' -o 'UserKnownHostsFile=/dev/null' -t seven@192.168.10.42 whoami"
-    )
+    computeApi.wait_until_succeeds(f"{SSHPASS} whoami")
 
     print("Shutdown the VM gracefully")
     status = computeApi.succeed(f"{CURL_STATUS} {PUT} http://localhost:4242/compute/v1/vms/{VM_UUID}/shutdown")
@@ -426,7 +455,7 @@
     # Disabled because it doesn't work for the cloud hypervisor process, even when it terminates it
     # is listed as <defunct>. I don't know why, we use the same functions for creating and deleting
     # the process as for particle_vmm
-    #computeApi.fail(f"kill -0 {pid}")
+    computeApi.fail(f'systemctl is-active cloudhypervisor-{VM_UUID.replace("-", "")}')
 
     print("Check if all VM releated files and directories are removed")
     computeApi.fail(f"ls {VMM_LOG_DIR}")
