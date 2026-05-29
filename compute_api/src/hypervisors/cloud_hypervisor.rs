@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::dto::{
     BootVariant, DirectKernelBootOptions, ImageType, NetworkDevice, PciDevice, TapNetDevice,
-    TargetVmStatus, Vm, VmConfig, VmStatus,
+    TargetVmStatus, Virtiofs, Vm, VmConfig, VmStatus,
 };
 use crate::hypervisors::HypervisorError::{Application, BadInputs};
 use crate::volumes::VolumeManager;
@@ -225,6 +225,17 @@ impl CloudHypervisor {
             BootVariant::CloudImage => json!(self.default_payload),
         };
 
+        let mut virtiofs: Vec<serde_json::Value> = Vec::new();
+        for fs in &vm_config.virtiofs {
+            virtiofs.push(serde_json::json!({
+                "socket": self.vmm_runtime_directory(uuid).join(format!("{}-virtiofs.sock", fs.tag)),
+                "tag": fs.tag,
+                "num_queues": fs.num_queues,
+                "queue_size": fs.queue_size,
+
+            }))
+        }
+
         json!({
             "cpus": {
                 "boot_vcpus": vm_config.vcpu,
@@ -234,6 +245,8 @@ impl CloudHypervisor {
             "memory": {
                 // MiB -> Byte
                 "size": (vm_config.memory_mb as u64) * 1048576,
+                // virtiofs requires shared=on to enable interprocess memory sharing
+                "shared": true,
             },
             "payload": payload,
             "disks": serde_json::json!(disks),
@@ -244,6 +257,7 @@ impl CloudHypervisor {
             "serial": { "mode": "Tty" },
             "devices": serde_json::json!(pcidevs),
             "vsock": vsock,
+            "fs": serde_json::json!(virtiofs),
         })
     }
 
@@ -576,6 +590,16 @@ impl CloudHypervisor {
             }
         }
 
+        // Ensure unique virtiofs mount tags
+        for (i, fs) in vm_config.virtiofs.iter().enumerate() {
+            if vm_config.virtiofs[..i].iter().any(|x| x.tag == fs.tag) {
+                return Err(BadInputs(format!(
+                    "Duplicate virtiofs mount tag detected: {}",
+                    fs.tag
+                )));
+            }
+        }
+
         Ok(())
     }
 
@@ -660,6 +684,82 @@ impl CloudHypervisor {
 
         Ok(())
     }
+
+    /// Starts virtiofsd for all configured virtiofs devices.
+    fn virtiofsd_start(&self, uuid: &Uuid, vm_config: &VmConfig) -> Result<()> {
+        let netns = vm_config
+            .network_devices
+            .clone()
+            .into_iter()
+            .find_map(|dev| match dev {
+                NetworkDevice::Tap(tap) => tap.netns,
+            });
+
+        for fs_config in &vm_config.virtiofs {
+            std::fs::create_dir_all(&fs_config.host_path).map_err(|e| {
+                HypervisorError::Io(format!("Failed to create virtiofs host directory: {e}"))
+            })?;
+            self.systemd_run_virtiofsd(uuid, fs_config, netns.as_deref())?;
+        }
+
+        Ok(())
+    }
+
+    /// Runs virtiofsd using `systemd-run` to create a transient service managed by systemd inside
+    /// the computeapi slice.
+    fn systemd_run_virtiofsd(
+        &self,
+        uuid: &Uuid,
+        fs_config: &Virtiofs,
+        netns: Option<&str>,
+    ) -> Result<()> {
+        use std::process::Command;
+        let vmm_unit_name = Self::vmm_unit_name(uuid);
+        let unit_name = format!(
+            "virtiofs-{}-{}",
+            uuid.to_string().replace("-", ""),
+            fs_config.tag
+        );
+
+        if systemctl_is_active(&unit_name)? {
+            return Ok(());
+        }
+
+        // Determine netns if a TapNetDevice is specified.
+        let mut systemd_run = Command::new("systemd-run");
+
+        systemd_run.args([
+            "--slice-inherit",
+            &format!("--slice={}", Self::vmm_slice_name(uuid)),
+            &format!("--unit={unit_name}"),
+            &format!("--property=Before={vmm_unit_name}.service"),
+            &format!("--property=PartOf={vmm_unit_name}.service"),
+        ]);
+        if let Some(netns) = netns {
+            systemd_run.arg(format!(
+                "--property=NetworkNamespacePath=/var/run/netns/{netns}"
+            ));
+        }
+
+        systemd_run.args([
+            "virtiofsd",
+            "--shared-dir",
+            &fs_config.host_path.to_string_lossy(),
+            "--tag",
+            &fs_config.tag,
+            "--socket-path",
+            &self
+                .vmm_runtime_directory(uuid)
+                .join(format!("{}-virtiofs.sock", fs_config.tag))
+                .to_string_lossy(),
+        ]);
+
+        systemd_run
+            .spawn()
+            .map_err(|e| HypervisorError::Io(format!("Failed to start system service: {}", e)))?;
+
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -715,6 +815,8 @@ impl Hypervisor for CloudHypervisor {
         // Start the VMM process.
         self.vmm_start(uuid, &vm_config)?;
         let mut socket = self.vmm_connect(uuid)?;
+        // Start potential virtiofsd processes.
+        self.virtiofsd_start(uuid, &vm_config)?;
 
         if self.redeploy_vms_on_start {
             info!("Remove VM from VMM for complete redeployment");
@@ -1230,6 +1332,7 @@ mod chv_api_types {
                 pci_devices,
                 vsock: self.config.vsock.is_some(),
                 target_state: TargetVmStatus::Running, // TODO ???
+                virtiofs: vec![],
             })
         }
 
@@ -1622,6 +1725,7 @@ mod chv_api_types {
                 ],
                 vsock: false,
                 boot_variant: BootVariant::CloudImage,
+                virtiofs: vec![],
             };
             assert_eq!(
                 expected,
@@ -1657,6 +1761,12 @@ mod test {
                 path: PathBuf::from("/sys/bus/pci/devices/0000:03:00.0/"),
             }],
             vsock: false,
+            virtiofs: vec![Virtiofs {
+                host_path: PathBuf::from("/tmp/virtiofs"),
+                tag: String::from("test-tag"),
+                num_queues: 1,
+                queue_size: 1024,
+            }],
             ..Default::default()
         }
     }
@@ -1735,7 +1845,16 @@ mod test {
                     "image_type": "Raw"
                 }
             ],
+            "fs": [
+                {
+                    "socket": "/run/compute-api/vms/00000000-0000-0000-0000-000000000000/test-tag-virtiofs.sock",
+                    "tag": "test-tag",
+                    "num_queues": 1,
+                    "queue_size": 1024
+                }
+            ],
             "memory": {
+                "shared": true,
                 "size": 4294967296
             },
             "net": [
@@ -1816,6 +1935,7 @@ mod test {
                 },
             ],
             vsock: false,
+            virtiofs: vec![],
             ..Default::default()
         };
 

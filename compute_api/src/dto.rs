@@ -52,6 +52,9 @@ pub struct VmConfig {
     /// If enabled, create VSock sockets in the VM's runtime directory.
     #[serde(default)]
     pub vsock: bool,
+    /// List of virtiofs devices.
+    #[serde(default)]
+    pub virtiofs: Vec<Virtiofs>,
 }
 
 /// Represents the boot configuration of a VM in the ComputeAPI.
@@ -244,6 +247,31 @@ pub enum ImageType {
 #[serde(rename_all = "snake_case")]
 pub struct PciDevice {
     pub path: PathBuf,
+}
+
+/// Represents a VIRTIOFS device.
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct Virtiofs {
+    /// Path on the host to be shared with the guest VM.
+    pub host_path: PathBuf,
+    /// Mount tag that is used inside the guest VM to identify the shared file system.
+    pub tag: String,
+    /// Number of parallel virtiofs request queues used for I/O processing.
+    #[serde(default = "default_virtiofs_num_queues")]
+    pub num_queues: u32,
+    /// Maximum number of requests per virtiofs queue.
+    #[serde(default = "default_virtiofs_queue_size")]
+    pub queue_size: u16,
+}
+
+fn default_virtiofs_num_queues() -> u32 {
+    1
+}
+
+fn default_virtiofs_queue_size() -> u16 {
+    1024
 }
 
 #[derive(Debug, Default, Deserialize)]
