@@ -256,6 +256,9 @@ pub struct PciDevice {
 pub struct Virtiofs {
     /// Path on the host to be shared with the guest VM.
     pub host_path: PathBuf,
+    /// Share the `host_path` directory read-only.
+    #[serde(default)]
+    pub readonly: bool,
     /// Mount tag that is used inside the guest VM to identify the shared file system.
     pub tag: String,
     /// Number of parallel virtiofs request queues used for I/O processing.

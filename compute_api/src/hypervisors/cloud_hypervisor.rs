@@ -803,6 +803,10 @@ impl CloudHypervisor {
                 .to_string_lossy(),
         ]);
 
+        if fs_config.readonly {
+            systemd_run.arg("--readonly");
+        }
+
         systemd_run
             .spawn()
             .map_err(|e| HypervisorError::Io(format!("Failed to start system service: {}", e)))?;
@@ -1460,17 +1464,17 @@ mod chv_api_types {
                 .collect();
 
             let virtiofs: Vec<Virtiofs> = {
-                let virtiofs_host_paths: HashMap<&str, &PathBuf> = with_old_vm_config
+                let virtiofs_host_paths: HashMap<&str, (&PathBuf, bool)> = with_old_vm_config
                     .virtiofs
                     .iter()
-                    .map(|fs| (fs.tag.as_str(), &fs.host_path))
+                    .map(|fs| (fs.tag.as_str(), (&fs.host_path, fs.readonly)))
                     .collect();
                 self
                 .config
                 .fs
                 .iter()
                 .map(|fs| {
-                    let host_path =  virtiofs_host_paths
+                    let (host_path, readonly) = virtiofs_host_paths
                         .get(fs.tag.as_str())
                         .ok_or(HypervisorError::Application(
                             "The virtiofs tag used by CloudHypervisor does not exist in the ComputeAPI configuration.".to_string()
@@ -1479,6 +1483,7 @@ mod chv_api_types {
                         // Use the host_path from the old_config, because we cannot determine the
                         // host_path from FsConfig.
                         host_path: host_path.to_path_buf(),
+                        readonly: *readonly,
                         tag: fs.tag.clone(),
                         num_queues: fs.num_queues,
                         queue_size: fs.queue_size,
@@ -1922,6 +1927,7 @@ mod chv_api_types {
                     tag: "testTag".to_string(),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 }],
             };
 
@@ -1960,12 +1966,14 @@ mod test {
                     tag: String::from("tag1"),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 },
                 Virtiofs {
                     host_path: PathBuf::from("/tmp/virtiofs42"),
                     tag: String::from("tag42"),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 },
             ],
             ..Default::default()
@@ -2149,6 +2157,7 @@ mod test {
                     tag: String::from("tag-old"),
                     num_queues: 2,
                     queue_size: 1024,
+                    ..Default::default()
                 },
             ],
             ..Default::default()
@@ -2182,12 +2191,14 @@ mod test {
                     tag: String::from("tag1"),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 },
                 Virtiofs {
                     host_path: PathBuf::from("/tmp/virtiofs42"),
                     tag: String::from("tag42"),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 },
             ],
             detach_fs_devs: vec![Virtiofs {
@@ -2195,6 +2206,7 @@ mod test {
                 tag: String::from("tag-old"),
                 num_queues: 2,
                 queue_size: 1024,
+                ..Default::default()
             }],
         };
         assert_eq!(expected, diff);
@@ -2221,6 +2233,7 @@ mod test {
                     tag: String::from("tag1"),
                     num_queues: 1,
                     queue_size: 1024,
+                    ..Default::default()
                 },
             ],
             ..vm_config()
@@ -2363,6 +2376,7 @@ mod test {
             tag: "testTag".to_string(),
             num_queues: 1,
             queue_size: 1024,
+            ..Default::default()
         };
         let diff = LiveVmUpdateDelta {
             attach_fs_devs: vec![fs.clone()],
